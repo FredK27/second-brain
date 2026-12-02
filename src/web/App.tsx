@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type DailyNote, isCaptureKey, submitCapture } from "./capture";
+import { type DailyNote, isCaptureKey, submitCapture, textAfterCapture } from "./capture";
 
 // The home screen: today's daily note, and the capture box that `n` focuses.
 export function App() {
@@ -27,12 +27,9 @@ export function App() {
 
   async function capture() {
     const result = await submitCapture(text);
-    if (!result.ok) {
-      setError(result.error); // the typed text stays in the box
-      return;
-    }
+    setText((current) => textAfterCapture(result, text, current));
+    if (!result.ok) return setError(result.error);
     setNote(result.note); // the server's copy of the note, never one taken before the request
-    setText((current) => (current === text ? "" : current)); // keep anything typed while saving
     setError("");
   }
 

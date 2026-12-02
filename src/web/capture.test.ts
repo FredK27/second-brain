@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isCaptureKey, submitCapture } from "./capture";
+import { isCaptureKey, submitCapture, textAfterCapture } from "./capture";
 
 const key = (key: string, target: object | null = { tagName: "BODY" }, mods = {}) => ({
   key,
@@ -56,4 +56,14 @@ test("an unreachable server returns an error", async () => {
   const result = await submitCapture("hi", f.fn);
   expect(result.ok).toBe(false);
   expect(!result.ok && result.error).toStartWith("Could not reach the app");
+});
+
+test("a failed save keeps the typed text in the capture box", () => {
+  expect(textAfterCapture({ ok: false, error: "Could not save: disk full" }, "hi", "hi")).toBe("hi");
+});
+
+test("a saved capture clears the box, but keeps anything typed while it was saving", () => {
+  const ok = { ok: true as const, note: { date: "2026-11-05", text: "- 09:07 hi\n" } };
+  expect(textAfterCapture(ok, "hi", "hi")).toBe("");
+  expect(textAfterCapture(ok, "hi", "hi there")).toBe("hi there");
 });

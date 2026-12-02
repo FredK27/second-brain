@@ -37,3 +37,11 @@ export async function submitCapture(text: string, fetchFn: typeof fetch = fetch)
   if (!res.ok || !body) return { ok: false, error: body?.error ?? `Could not save: ${res.status} ${res.statusText}` };
   return { ok: true, note: body };
 }
+
+/**
+ * What the capture box holds once a save answers. A failure keeps the typed text so nothing is
+ * lost; a success clears it, unless more was typed while saving.
+ */
+export function textAfterCapture(result: CaptureResult, sent: string, current: string): string {
+  return result.ok && current === sent ? "" : current;
+}
