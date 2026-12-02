@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type DailyNote, createCapture, isCaptureKey } from "./capture";
+import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, fetchResurfaced, resurfaceMessage } from "./resurface";
@@ -8,19 +8,22 @@ import { type SearchView, createSearch } from "./search";
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
 
-// The home screen: today's daily note, the capture box that `n` focuses, the day's old notes,
-// search, and the note opened from an old note, a search result, a `[[link]]` or a backlink.
+// The home screen: today's daily note, the capture box that `n` focuses (it writes into the opened
+// note when one is open), the day's old notes, search, and the note opened from an old note, a
+// search result, a `[[link]]` or a backlink.
 export function App() {
-  const [note, setNote] = useState<DailyNote | null>(null);
+  const [today, setToday] = useState<NoteFile | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const save = useMemo(() => createCapture({ setText, setNote, setError }), []);
+  const [opened, setOpened] = useState<OpenView | null>(null);
+  const save = useMemo(() => createCapture({ setText, setToday, setOpened, setError }), []);
+  // With a note open, a capture goes into it; otherwise into today's daily note.
+  const into = opened?.ok ? opened.note.note : undefined;
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<SearchView | null>(null);
   const search = useMemo(() => createSearch(setFound), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
-  const [opened, setOpened] = useState<OpenView | null>(null);
   const { open, follow } = useMemo(() => createOpen(setOpened), []);
   const openedBox = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -37,7 +40,7 @@ export function App() {
   useEffect(() => {
     fetch("/api/today")
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
-      .then((today: DailyNote) => setNote(today))
+      .then((answer: NoteFile) => setToday(answer))
       .catch((err: Error) => setError(`Could not load today's note: ${err.message}`));
   }, []);
 
@@ -63,15 +66,15 @@ export function App() {
 
   return (
     <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
-      <NoteText text={note?.text ?? ""} onLink={(title) => void follow(title)} />
-      <label style={{ display: "block" }}>
-        Capture <small>(press n)</small>
+      <NoteText text={today?.text ?? ""} onLink={(title) => void follow(title)} />
+      <label style={{ display: "block", overflowWrap: "anywhere" }}>
+        {into === undefined ? "Capture" : `Capture into ${into}`} <small>(press n)</small>
         <input
           ref={input}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void save(text);
+            if (e.key === "Enter") void save(text, into);
             if (e.key === "Escape") e.currentTarget.blur();
           }}
           style={box}

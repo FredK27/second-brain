@@ -33,7 +33,7 @@ afterEach(() => {
 
 test("the first capture creates today's note, named and stamped with the local date and time", () => {
   expect(appendCapture(notesDir, "  first thought ", now)).toEqual({
-    date: "2026-11-05",
+    note: "2026-11-05",
     text: "# 2026-11-05\n\n- 09:07 first thought\n",
   });
   expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 09:07 first thought\n");
@@ -55,15 +55,36 @@ test("a capture is one line: newlines become spaces", () => {
   expect(readToday(notesDir, now).text).toEndWith("- 09:07 a b c\n");
 });
 
-test("today's note reads as just its heading before any capture, without creating it", () => {
-  expect(readToday(notesDir, now)).toEqual({ date: "2026-11-05", text: "# 2026-11-05\n\n" });
-  expect(existsSync(notesDir)).toBe(false);
-});
-
 const writeNote = (name: string, text: string) => {
   mkdirSync(notesDir, { recursive: true });
   writeFileSync(join(notesDir, name), text);
 };
+
+test("a capture into a note appends to that note, found in any letter case, and answers it as spelled on disk", () => {
+  writeNote("Ideas.md", "# Ideas\n\n");
+  expect(appendCapture(notesDir, " see [[Bob]] ", now, "ideas")).toEqual({ note: "Ideas", text: "# Ideas\n\n- 09:07 see [[Bob]]\n" });
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe("# Ideas\n\n- 09:07 see [[Bob]]\n");
+  expect(readdirSync(notesDir)).toEqual(["Ideas.md"]); // today's note is not touched
+});
+
+test("a capture into a note that does not exist throws and creates nothing", () => {
+  expect(() => appendCapture(notesDir, "lost?", now, "Gone")).toThrow("No note named “Gone”");
+  expect(existsSync(notesDir)).toBe(false);
+  writeNote("Ideas.md", "# Ideas\n\n");
+  expect(() => appendCapture(notesDir, "lost?", now, "../Ideas")).toThrow();
+  expect(readdirSync(notesDir)).toEqual(["Ideas.md"]);
+});
+
+test("a blank capture into a note saves nothing", () => {
+  writeNote("Ideas.md", "# Ideas\n\n");
+  expect(appendCapture(notesDir, " \n ", now, "Ideas")).toBeNull();
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe("# Ideas\n\n");
+});
+
+test("today's note reads as just its heading before any capture, without creating it", () => {
+  expect(readToday(notesDir, now)).toEqual({ note: "2026-11-05", text: "# 2026-11-05\n\n" });
+  expect(existsSync(notesDir)).toBe(false);
+});
 
 test("search finds every note containing the word, with its matching lines, ignoring case, newest first", () => {
   writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 fed the Cat\n- 08:05 coffee\n");

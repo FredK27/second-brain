@@ -29,23 +29,30 @@ function heading(date: string): string {
   return `# ${date}\n\n`;
 }
 
-export type DailyNote = { date: string; text: string };
-
 /** Today's daily note; before the first capture, just its heading. Never creates the file. */
-export function readToday(notesDir: string, now = new Date()): DailyNote {
+export function readToday(notesDir: string, now = new Date()): Note {
   const date = localDate(now);
   const path = dailyNotePath(notesDir, date);
-  return { date, text: existsSync(path) ? readFileSync(path, "utf8") : heading(date) };
+  return { note: date, text: existsSync(path) ? readFileSync(path, "utf8") : heading(date) };
 }
 
 /**
- * Appends one capture to today's daily note as `- HH:MM text`, creating the note with its heading
- * first if needed. Captures are one line: newlines become spaces. Returns null, saving nothing,
- * when there is no text. Write errors are thrown to the caller.
+ * Appends one capture as `- HH:MM text` to the note `into` names, or, without `into`, to today's
+ * daily note, creating that with its heading first if needed. A note `into` names must already
+ * exist (found in the folder listing, in any letter case): a capture never creates one, so an error
+ * is thrown when there is none. Captures are one line: newlines become spaces. Returns the note
+ * written to, or null, saving nothing, when there is no text. Write errors are thrown to the caller.
  */
-export function appendCapture(notesDir: string, raw: string, now = new Date()): DailyNote | null {
+export function appendCapture(notesDir: string, raw: string, now = new Date(), into?: string): Note | null {
   const text = raw.replace(/\r?\n/g, " ").trim();
   if (!text) return null;
+  const line = `- ${localTime(now)} ${text}\n`;
+  if (into !== undefined) {
+    const found = findNote(notesDir, into);
+    if (found === null) throw new Error(`No note named “${into}”`);
+    appendFileSync(join(notesDir, `${found}.md`), line);
+    return readNote(notesDir, found);
+  }
   const date = localDate(now);
   const path = dailyNotePath(notesDir, date);
   mkdirSync(notesDir, { recursive: true });
@@ -55,7 +62,7 @@ export function appendCapture(notesDir: string, raw: string, now = new Date()): 
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
   }
-  appendFileSync(path, `- ${localTime(now)} ${text}\n`);
+  appendFileSync(path, line);
   return readToday(notesDir, now);
 }
 

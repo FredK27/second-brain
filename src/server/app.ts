@@ -75,14 +75,18 @@ export function createApp(db: Database, notesDir: string): Hono {
     return c.json({ note });
   });
 
-  // Appends one thought to today's note and answers with the note as saved.
+  // Appends one thought to the note named `note`, or to today's daily note when there is none, and
+  // answers with that note as saved. The note must exist: a capture never creates a titled note.
   app.post("/api/captures", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { text?: unknown } | null;
-    if (typeof body?.text !== "string") return c.json({ error: "Expected { text: string }" }, 400);
+    const body = (await c.req.json().catch(() => null)) as { text?: unknown; note?: unknown } | null;
+    if (typeof body?.text !== "string" || (body.note !== undefined && typeof body.note !== "string")) {
+      return c.json({ error: "Expected { text: string, note?: string }" }, 400);
+    }
 
+    const now = new Date();
     let note;
     try {
-      note = appendCapture(notesDir, body.text);
+      note = appendCapture(notesDir, body.text, now, body.note);
     } catch (err) {
       console.error("capture failed:", err);
       return c.json({ error: `Could not save: ${(err as Error).message}` }, 500);
@@ -91,7 +95,7 @@ export function createApp(db: Database, notesDir: string): Hono {
 
     // The thought is saved. A failed event is logged, not reported, so a retry never duplicates it.
     try {
-      recordEvent(db, "note_captured", { note: note.date, day: note.date });
+      recordEvent(db, "note_captured", { note: note.note, day: localDate(now) });
     } catch (err) {
       console.error("recording note_captured failed:", err);
     }
