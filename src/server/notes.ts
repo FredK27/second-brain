@@ -1,8 +1,10 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 // The only code that touches the notes folder. Notes are plain markdown and the source of truth:
 // this module reads notes, and only creates a note or appends to one, never rewrites or deletes.
+// A note name from the browser is never used as a path directly: readNote refuses any name that
+// resolves outside the notes folder.
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -77,4 +79,48 @@ export function searchNotes(notesDir: string, query: string): SearchHit[] {
     if (lines.length) hits.push({ note: entry.name.slice(0, -".md".length), lines });
   }
   return hits.sort((a, b) => (a.note < b.note ? 1 : a.note > b.note ? -1 : 0));
+}
+
+/** One note: its id (the file name without `.md`) and its text. */
+export type Note = { note: string; text: string };
+
+/**
+ * The note named `id`, or null when there is no such note or the name would resolve outside the
+ * notes folder (`..`, a separator, an absolute path). Never creates anything. Read errors are thrown
+ * to the caller.
+ */
+export function readNote(notesDir: string, id: string): Note | null {
+  if (!id || id.includes("\0")) return null;
+  const dir = resolve(notesDir);
+  const path = resolve(dir, `${id}.md`);
+  if (dirname(path) !== dir || !existsSync(path)) return null;
+  return { note: id, text: readFileSync(path, "utf8") };
+}
+
+/**
+ * The date a note was created, as YYYY-MM-DD: for a daily note, the date in its name. Titled notes
+ * (Phase 4) will get theirs from SQLite; until then they have none, so they are never old.
+ */
+export function createdDate(id: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(id);
+  if (!match) return null;
+  const [y, m, d] = match.slice(1).map(Number) as [number, number, number];
+  return localDate(new Date(y, m - 1, d)) === id ? id : null; // 2026-02-30 is not a date
+}
+
+const DAY_MS = 86_400_000;
+const utcDay = (date: string) => {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  return Date.UTC(y, m - 1, d);
+};
+
+/**
+ * Whether opening note `id` on the local day of `now` opens an old note: one created more than 7
+ * days before. The one place the rule lives. Days are counted between UTC midnights, so a daylight
+ * saving change in between never shifts the count.
+ */
+export function isOld(id: string, now = new Date()): boolean {
+  const created = createdDate(id);
+  if (!created) return false;
+  return (utcDay(localDate(now)) - utcDay(created)) / DAY_MS > 7;
 }

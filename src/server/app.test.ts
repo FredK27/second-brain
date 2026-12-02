@@ -146,3 +146,62 @@ test("a captured thought is found by search", async () => {
   expect(status).toBe(200);
   expect(body).toEqual([{ note: localDate(new Date()), lines: [expect.stringMatching(/^- \d\d:\d\d hello world$/)] }]);
 });
+
+/** Writes a daily note dated `daysAgo` local days before today, and returns its id. */
+const writeDaily = (daysAgo: number, text: string) => {
+  const now = new Date();
+  const id = localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo));
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, `${id}.md`), `# ${id}\n\n${text}\n`);
+  return id;
+};
+const openedToday = () => countEvents(db, { day: localDate(new Date()) }).old_note_opened;
+
+test("opening a note older than 7 days shows it and counts once that day", async () => {
+  const app = createApp(db, notesDir);
+  const id = writeDaily(8, "- 09:00 old thought");
+  const res = await app.request(`/api/notes/${id}`);
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ note: id, text: `# ${id}\n\n- 09:00 old thought\n` });
+  expect(openedToday()).toBe(1);
+  expect((await app.request(`/api/notes/${id}`)).status).toBe(200);
+  expect(openedToday()).toBe(1);
+  expect(db.query("SELECT note FROM events").all()).toEqual([{ note: id }]);
+});
+
+test("opening a note 7 days old or newer counts nothing", async () => {
+  const app = createApp(db, notesDir);
+  for (const daysAgo of [7, 0]) {
+    expect((await app.request(`/api/notes/${writeDaily(daysAgo, "- 09:00 recent")}`)).status).toBe(200);
+  }
+  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+});
+
+test("an unknown note, or a name outside the notes folder, is 404 and counts nothing", async () => {
+  const app = createApp(db, notesDir);
+  writeDaily(8, "- 09:00 old thought");
+  writeFileSync(join(dir, "secret.md"), "outside the notes folder");
+  for (const path of ["/api/notes/2001-01-01", "/api/notes/..%2Fsecret", "/api/notes/a%2Fb"]) {
+    const res = await app.request(path);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toStartWith("No note named");
+  }
+  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+});
+
+test("an old note still opens when recording its event fails", async () => {
+  const id = writeDaily(8, "- 09:00 kept");
+  db.exec("DROP TABLE events");
+  const res = await createApp(db, notesDir).request(`/api/notes/${id}`);
+  expect(res.status).toBe(200);
+  expect(((await res.json()) as { text: string }).text).toContain("- 09:00 kept");
+});
+
+test("Phase 2 gate: a captured word is found by search and its note opens with the word", async () => {
+  const app = createApp(db, notesDir);
+  await capture(app, "remember the aardvark");
+  const [hit] = (await search(app, "aardvark")).body as { note: string }[];
+  const res = await app.request(`/api/notes/${encodeURIComponent(hit!.note)}`);
+  expect(res.status).toBe(200);
+  expect(((await res.json()) as { text: string }).text).toContain("remember the aardvark");
+});

@@ -1,10 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type DailyNote, createCapture, isCaptureKey } from "./capture";
+import { type OpenView, createOpen } from "./open";
 import { type SearchView, createSearch } from "./search";
 
+const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
+const linkButton = {
+  font: "inherit",
+  fontWeight: "bold",
+  padding: 0,
+  border: 0,
+  background: "none",
+  color: "inherit",
+  cursor: "pointer",
+  textDecoration: "underline",
+} as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
 
-// The home screen: today's daily note, the capture box that `n` focuses, and search.
+// The home screen: today's daily note, the capture box that `n` focuses, search, and the note
+// opened from a search result.
 export function App() {
   const [note, setNote] = useState<DailyNote | null>(null);
   const [text, setText] = useState("");
@@ -14,6 +27,8 @@ export function App() {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<SearchView | null>(null);
   const search = useMemo(() => createSearch(setFound), []);
+  const [opened, setOpened] = useState<OpenView | null>(null);
+  const open = useMemo(() => createOpen(setOpened), []);
 
   useEffect(() => {
     fetch("/api/today")
@@ -49,7 +64,7 @@ export function App() {
         />
       </label>
       {error && (
-        <p role="alert" style={{ color: "crimson", overflowWrap: "anywhere" }}>
+        <p role="alert" style={alertStyle}>
           {error}
         </p>
       )}
@@ -68,8 +83,22 @@ export function App() {
           style={box}
         />
       </label>
+      {opened?.ok && (
+        <article aria-label="Opened note" style={{ marginTop: "1rem" }}>
+          <h2 style={{ overflowWrap: "anywhere" }}>{opened.note.note}</h2>
+          <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" }}>{opened.note.text}</pre>
+          <button type="button" onClick={() => setOpened(null)}>
+            Close
+          </button>
+        </article>
+      )}
+      {opened && !opened.ok && (
+        <p role="alert" style={alertStyle}>
+          {opened.error}
+        </p>
+      )}
       {found && !found.ok && (
-        <p role="alert" style={{ color: "crimson", overflowWrap: "anywhere" }}>
+        <p role="alert" style={alertStyle}>
           {found.error}
         </p>
       )}
@@ -78,7 +107,9 @@ export function App() {
         <ul aria-label="Search results" style={{ listStyle: "none", padding: 0 }}>
           {found.hits.map((hit) => (
             <li key={hit.note} style={{ marginTop: "0.75rem" }}>
-              <strong>{hit.note}</strong>
+              <button type="button" onClick={() => void open(hit.note)} style={linkButton}>
+                {hit.note}
+              </button>
               {hit.lines.map((line, i) => (
                 <div key={i} style={{ overflowWrap: "anywhere" }}>
                   {line}
