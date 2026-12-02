@@ -3,10 +3,13 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 // Every event the app records, named once. The server writes them and `bun run stats` reads them,
-// so both import this list instead of typing the strings. `old_note_opened` is written from Phase 2;
-// stats already reads it.
+// so both import this list instead of typing the strings. `old_note_opened` is written when an old
+// note is opened, at most once per note per day: the index below enforces that.
 export const EVENT_TYPES = ["note_captured", "old_note_opened"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
+
+// The event counted at most once per note per day (a unique index in openDb).
+const ONCE_PER_NOTE_PER_DAY = "old_note_opened" satisfies EventType;
 
 // One SQLite file holds the app's data. Tables are created here, and schema changes
 // are additive: add a table or a column, never drop or rename one.
@@ -24,20 +27,27 @@ export function openDb(path: string): Database {
   for (const column of ["note", "day"]) {
     if (!columns.includes(column)) db.exec(`ALTER TABLE events ADD COLUMN ${column} TEXT`);
   }
+  // Added after the first release; no such event existed before it, so it builds on any older app.db.
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS events_once_per_note_per_day ON events(note, day) WHERE type = '${ONCE_PER_NOTE_PER_DAY}'`,
+  );
   return db;
 }
 
-/** Records one event. `note` is the note's id and `day` the local date (YYYY-MM-DD) it happened on. */
+/**
+ * Records one event and returns whether it was stored: an event already recorded for its note and
+ * day, where that is the rule, is ignored. Other events are always stored.
+ * `note` is the note's id and `day` the local date (YYYY-MM-DD) it happened on.
+ */
 export function recordEvent(
   db: Database,
   type: EventType,
   { note, day, at = new Date() }: { note?: string; day?: string; at?: Date } = {},
-): void {
-  db.query("INSERT INTO events (type, at, note, day) VALUES (?, ?, ?, ?)").run(
-    type,
-    at.toISOString(),
-    note ?? null,
-    day ?? null,
+): boolean {
+  return (
+    db
+      .query("INSERT OR IGNORE INTO events (type, at, note, day) VALUES (?, ?, ?, ?)")
+      .run(type, at.toISOString(), note ?? null, day ?? null).changes > 0
   );
 }
 

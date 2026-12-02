@@ -16,6 +16,7 @@ let container: HTMLElement;
 let posts: number;
 let answerCapture: () => Promise<Response>;
 let answerSearch: (url: string) => Promise<Response>;
+let answerOpen: (url: string) => Promise<Response>;
 const realFetch = globalThis.fetch;
 
 beforeEach(async () => {
@@ -23,6 +24,7 @@ beforeEach(async () => {
   globalThis.fetch = (async (url: string) => {
     if (url === "/api/today") return Response.json(today);
     if (url.startsWith("/api/search")) return answerSearch(url);
+    if (url.startsWith("/api/notes/")) return answerOpen(url);
     posts++;
     return answerCapture();
   }) as typeof fetch;
@@ -116,4 +118,67 @@ test("a word in no note shows an empty result, not an error", async () => {
   await search(" zebra ");
   expect(container.textContent).toContain("No notes contain “zebra”.");
   expect(alertText()).toBeNull();
+});
+
+const opened = () => container.querySelector("article[aria-label='Opened note']");
+const resultButton = () => container.querySelector("li button") as HTMLButtonElement;
+const click = (el: HTMLElement) => act(async () => el.click());
+const old = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n" };
+
+async function searchCat() {
+  answerSearch = async () => Response.json([{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }]);
+  await search("cat");
+}
+
+test("clicking a search result opens that note and shows its text", async () => {
+  const urls: string[] = [];
+  answerOpen = async (url) => {
+    urls.push(url);
+    return Response.json(old);
+  };
+  await searchCat();
+  expect(resultButton().textContent).toBe("2026-11-04");
+  await click(resultButton());
+  expect(urls).toEqual(["/api/notes/2026-11-04"]);
+  expect(opened()?.querySelector("pre")?.textContent).toBe(old.text);
+  expect(opened()?.parentElement).toBe(document.activeElement as HTMLElement); // focus moves to the note, scrolling it into view
+  expect(noteText()).toBe(today.text); // today's note is still the first on screen
+});
+
+test("a note that can't be opened shows the error and keeps the results", async () => {
+  answerOpen = async () => Response.json({ error: "No note named “2026-11-04”" }, { status: 404 });
+  await searchCat();
+  await click(resultButton());
+  expect(alertText()).toBe("No note named “2026-11-04”");
+  expect(container.querySelector("[role=alert]")?.parentElement).toBe(document.activeElement as HTMLElement);
+  expect(opened()).toBeNull();
+  expect(container.querySelectorAll("li")).toHaveLength(1);
+});
+
+const closeButton = () => [...opened()!.querySelectorAll("button")].find((b) => b.textContent === "Close")!;
+
+test("Close hides the opened note and returns focus to the result that opened it", async () => {
+  answerSearch = async () =>
+    Response.json([
+      { note: "2026-11-04", lines: ["- 09:30 cat nap"] },
+      { note: "2026-11-01", lines: ["- 08:00 fed the cat"] },
+    ]);
+  answerOpen = async () => Response.json({ note: "2026-11-01", text: "# 2026-11-01\n\n- 08:00 fed the cat\n" });
+  await search("cat");
+  const second = container.querySelectorAll("li button")[1] as HTMLButtonElement;
+  await click(second);
+  await click(closeButton());
+  expect(opened()).toBeNull();
+  expect(document.activeElement).toBe(second); // the opening result, not the first one
+});
+
+test("Close returns focus to the search box when the result that opened it is gone", async () => {
+  answerOpen = async () => Response.json(old);
+  await searchCat();
+  await click(resultButton());
+  answerSearch = async () => Response.json([]);
+  await search("zebra");
+  await click(closeButton());
+  expect(opened()).toBeNull();
+  expect(document.activeElement).toBe(searchBox());
 });

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendCapture, localDate, readToday, searchNotes } from "./notes";
+import { appendCapture, createdDate, isOld, localDate, readNote, readToday, searchNotes } from "./notes";
 
 let notesDir: string;
 let root: string;
@@ -101,4 +101,43 @@ test("search over 1,000 notes finds exactly the notes with the word, within half
   expect(hits).toEqual(expected);
   expect(hits).toHaveLength(5);
   expect(ms).toBeLessThan(500);
+});
+
+test("a note is read by its id; a missing name, or one outside the notes folder, is no note", () => {
+  writeNote("2026-11-04.md", "# 2026-11-04\n\n- 09:30 cat nap\n");
+  writeFileSync(join(root, "app.md"), "outside");
+  expect(readNote(notesDir, "2026-11-04")).toEqual({ note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n" });
+  for (const id of ["2026-11-03", "../app", "..\\app", "a/b", join(root, "app"), "", "..", "x\0y"]) {
+    expect(readNote(notesDir, id)).toBeNull();
+  }
+  expect(readdirSync(notesDir)).toEqual(["2026-11-04.md"]);
+});
+
+test("a daily note's created date is the date in its name; anything else has none", () => {
+  expect(createdDate("2026-11-05")).toBe("2026-11-05");
+  expect(createdDate("2026-02-30")).toBeNull();
+  expect(createdDate("Ideas")).toBeNull();
+  expect(createdDate("2026-11-5")).toBeNull();
+});
+
+test("a note is old when it was created more than 7 days before the day it is opened", () => {
+  const opened = new Date(2026, 11, 2, 9);
+  expect(isOld("2026-11-24", opened)).toBe(true); // 8 days
+  expect(isOld("2026-11-25", opened)).toBe(false); // 7 days
+  expect(isOld("2026-12-02", opened)).toBe(false); // today
+  expect(isOld("Ideas", opened)).toBe(false); // titled notes have no created date yet
+  expect(isOld("2026-11-25", new Date(2026, 11, 2, 23, 59))).toBe(false); // the time of day never counts
+});
+
+test("a daylight saving change never shifts the 7-day rule", () => {
+  // bun test runs in UTC, which has no DST, so use a zone that has one; build the dates after setting it.
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    expect(isOld("2026-03-02", new Date(2026, 2, 10, 0, 30))).toBe(true); // 8 days across spring forward
+    expect(isOld("2026-10-27", new Date(2026, 10, 3, 23, 30))).toBe(false); // 7 days across fall back
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });

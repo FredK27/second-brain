@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
-import { appendCapture, readToday, searchNotes } from "./notes";
+import { appendCapture, isOld, localDate, readNote, readToday, searchNotes } from "./notes";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 export function createApp(db: Database, notesDir: string): Hono {
@@ -19,6 +19,31 @@ export function createApp(db: Database, notesDir: string): Hono {
       console.error("search failed:", err);
       return c.json({ error: `Could not search: ${(err as Error).message}` }, 500);
     }
+  });
+
+  // One note, by id. Every way of opening a note (search now, resurfacing and links later) goes
+  // through here, so opening an old note always counts toward the bet.
+  app.get("/api/notes/:id", (c) => {
+    const id = c.req.param("id");
+    let note;
+    try {
+      note = readNote(notesDir, id);
+    } catch (err) {
+      console.error("open failed:", err);
+      return c.json({ error: `Could not open: ${(err as Error).message}` }, 500);
+    }
+    if (!note) return c.json({ error: `No note named “${id}”` }, 404);
+
+    // The note is read. A failed event is logged, not reported, so the owner still sees the note.
+    const now = new Date();
+    if (isOld(note.note, now)) {
+      try {
+        recordEvent(db, "old_note_opened", { note: note.note, day: localDate(now) });
+      } catch (err) {
+        console.error("recording old_note_opened failed:", err);
+      }
+    }
+    return c.json(note);
   });
 
   // Appends one thought to today's note and answers with the note as saved.
