@@ -218,6 +218,14 @@ test("with fewer than 3 old notes, the home screen shows the ones there are and 
   expect(oldNotes().textContent).toContain("No notes older than 7 days yet.");
 });
 
+test("a first heading that differs from the note's name is shown, not hidden", async () => {
+  answerOpen = async () => Response.json({ ...old, text: "# Cat naps, by hand\n\n- 09:30 cat nap\n" });
+  await searchCat();
+  await click(resultButton());
+  expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-04");
+  expect(opened()?.querySelector("pre")?.textContent).toBe("# Cat naps, by hand\n\n- 09:30 cat nap\n");
+});
+
 test("clicking an old note opens it through the same open as search, which the server counts", async () => {
   const urls: string[] = [];
   answerOpen = async (url) => {

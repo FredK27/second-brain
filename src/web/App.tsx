@@ -125,7 +125,7 @@ export function App() {
           {opened.ok ? (
             <article aria-label="Opened note">
               <h2 style={{ overflowWrap: "anywhere" }}>{opened.note.note}</h2>
-              <NoteText text={withoutHeading(opened.note.text)} onLink={(title) => void follow(title)} />
+              <NoteText text={withoutHeading(opened.note.text, opened.note.note)} onLink={(title) => void follow(title)} />
               <section aria-label="Backlinks" style={{ overflowWrap: "anywhere" }}>
                 <h3>Backlinks</h3>
                 {opened.note.backlinks.length ? (

@@ -66,9 +66,13 @@ export function createOpen(show: (view: OpenView) => void, fetchFn: typeof fetch
 }
 
 /**
- * A note's text without its leading `# heading` line (and the blank lines after it): the panel shows
- * the note's name as its title, so the heading would otherwise appear twice.
+ * A note's text without its first line (and the blank lines after it) when that line is the heading
+ * `# <title>`, exactly the title the panel shows: otherwise the title would appear twice. A first
+ * line that says anything else, such as a heading edited by hand, is kept.
  */
-export function withoutHeading(text: string): string {
-  return text.replace(/^# [^\n]*\n+/, "");
+export function withoutHeading(text: string, title: string): string {
+  const end = text.indexOf("\n");
+  const first = end === -1 ? text : text.slice(0, end);
+  if (first.trimEnd() !== `# ${title}`) return text;
+  return end === -1 ? "" : text.slice(end + 1).replace(/^(\r?\n)+/, "");
 }
