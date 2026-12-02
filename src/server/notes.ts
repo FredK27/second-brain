@@ -1,8 +1,8 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The only code that touches the notes folder. Notes are plain markdown and the source of truth:
-// this module only creates a note or appends to one, never rewrites or deletes.
+// this module reads notes, and only creates a note or appends to one, never rewrites or deletes.
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -53,4 +53,28 @@ export function appendCapture(notesDir: string, raw: string, now = new Date()): 
   }
   appendFileSync(path, `- ${localTime(now)} ${text}\n`);
   return readToday(notesDir, now);
+}
+
+/** A note containing the searched word: its id (the file name without `.md`) and its matching lines. */
+export type SearchHit = { note: string; lines: string[] };
+
+/**
+ * Every note on disk containing `query`, newest first. A line matches when it contains the trimmed
+ * query, ignoring case. Reads the files on each call (they are the source of truth, so a note edited
+ * in a text editor is found by its new text), and only files that exist: a day with no file is not a
+ * note. An empty query or a missing notes folder finds nothing. Read errors are thrown to the caller.
+ */
+export function searchNotes(notesDir: string, query: string): SearchHit[] {
+  const word = query.trim().toLowerCase();
+  if (!word || !existsSync(notesDir)) return [];
+  const hits: SearchHit[] = [];
+  for (const entry of readdirSync(notesDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+    const lines = readFileSync(join(notesDir, entry.name), "utf8")
+      .split(/\r?\n/)
+      .filter((line) => line.toLowerCase().includes(word))
+      .map((line) => line.trimEnd());
+    if (lines.length) hits.push({ note: entry.name.slice(0, -".md".length), lines });
+  }
+  return hits.sort((a, b) => (a.note < b.note ? 1 : a.note > b.note ? -1 : 0));
 }

@@ -15,12 +15,14 @@ let root: Root;
 let container: HTMLElement;
 let posts: number;
 let answerCapture: () => Promise<Response>;
+let answerSearch: (url: string) => Promise<Response>;
 const realFetch = globalThis.fetch;
 
 beforeEach(async () => {
   posts = 0;
   globalThis.fetch = (async (url: string) => {
     if (url === "/api/today") return Response.json(today);
+    if (url.startsWith("/api/search")) return answerSearch(url);
     posts++;
     return answerCapture();
   }) as typeof fetch;
@@ -84,4 +86,34 @@ test("pressing Enter twice before the save answers sends one capture", async () 
   expect(posts).toBe(1);
   await act(async () => answer());
   expect(noteText()).toBe(saved.text);
+});
+
+const searchBox = () => container.querySelector("input[type=search]") as HTMLInputElement;
+
+async function search(text: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(searchBox(), text);
+    searchBox().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+test("typing in Search shows each note containing the word, with its matching lines", async () => {
+  answerSearch = async (url) => {
+    expect(url).toBe("/api/search?q=cat");
+    return Response.json([
+      { note: "2026-11-04", lines: ["- 09:30 cat nap", "- 10:00 category"] },
+      { note: "2026-11-01", lines: ["- 08:00 fed the cat"] },
+    ]);
+  };
+  await search("cat");
+  const results = [...container.querySelectorAll("li")].map((li) => li.textContent);
+  expect(results).toEqual(["2026-11-04- 09:30 cat nap- 10:00 category", "2026-11-01- 08:00 fed the cat"]);
+  expect(posts).toBe(0);
+});
+
+test("a word in no note shows an empty result, not an error", async () => {
+  answerSearch = async () => Response.json([]);
+  await search(" zebra ");
+  expect(container.textContent).toContain("No notes contain “zebra”.");
+  expect(alertText()).toBeNull();
 });
