@@ -4,10 +4,10 @@ import { createApp } from "./app";
 import { openDb } from "./db";
 
 // Production mode: one process serves the API and the built UI from dist/.
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(process.env.PORT ?? 3030);
 const dataDir = process.env.DATA_DIR ?? "data";
 const db = openDb(join(dataDir, "app.db"));
-const app = createApp(db);
+const app = createApp(db, join(dataDir, "notes"));
 app.use("/*", serveStatic({ root: "./dist" }));
 app.get("*", serveStatic({ path: "./dist/index.html" }));
 

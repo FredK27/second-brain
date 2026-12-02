@@ -1,13 +1,13 @@
 # Architecture
 
 ## Stack
-- Bun (runtime, package manager, test runner, SQLite), TypeScript strict, React + Vite for the UI, Hono on Bun for the API, SQLite through `bun:sqlite`, tests with `bun test`, type check with `tsc --noEmit`.
+- Bun (runtime, package manager, test runner, SQLite), TypeScript strict, React + Vite for the UI, Hono on Bun for the API, SQLite through `bun:sqlite`, tests with `bun test` (UI tests render React in a happy-dom DOM that `bunfig.toml` preloads), type check with `tsc --noEmit`.
 - Why: the bootcamp's supported stack, with the same commands on Windows, macOS and Linux. It is already scaffolded from the kit's `stack/` folder, so Phase 1 does not scaffold.
 
 ## How it runs
 - Install: `bun install`
 - Develop: `bun run dev` (Vite dev server for the UI, with the API server beside it)
-- Start (production mode): `bun run start`, one Bun process serving the API and the built UI, reading the port from `PORT` (default 3030), bound to `127.0.0.1`
+- Start (production mode): `bun run start` builds the UI, then runs one Bun process serving the API and the built UI, reading the port from `PORT` (default 3030), bound to `127.0.0.1`
 - Build the UI: `bun run build` (into `dist/`)
 - Health: `GET /health` answers `200 ok` once the app is ready
 - Test everything: `bun run check` (`tsc --noEmit`, then `bun test`). CI runs exactly this.
@@ -21,7 +21,7 @@
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
 - `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
-- Tests are `*.test.ts` beside the code.
+- Tests are `*.test.ts` (`*.test.tsx` for UI) beside the code.
 
 ## Data
 - **Notes are markdown files**, the source of truth, under `<DATA_DIR>/notes/`.
