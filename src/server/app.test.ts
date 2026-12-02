@@ -162,7 +162,7 @@ test("opening a note older than 7 days shows it and counts once that day", async
   const id = writeDaily(8, "- 09:00 old thought");
   const res = await app.request(`/api/notes/${id}`);
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ note: id, text: `# ${id}\n\n- 09:00 old thought\n` });
+  expect(await res.json()).toEqual({ note: id, text: `# ${id}\n\n- 09:00 old thought\n`, backlinks: [] });
   expect(openedToday()).toBe(1);
   expect((await app.request(`/api/notes/${id}`)).status).toBe(200);
   expect(openedToday()).toBe(1);
@@ -195,4 +195,50 @@ test("an old note still opens when recording its event fails", async () => {
   const res = await createApp(db, notesDir).request(`/api/notes/${id}`);
   expect(res.status).toBe(200);
   expect(((await res.json()) as { text: string }).text).toContain("- 09:00 kept");
+});
+
+const follow = (app: ReturnType<typeof createApp>, body: unknown) =>
+  app.request("/api/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+test("following a link to a missing note creates it on disk; following it again changes nothing", async () => {
+  const app = createApp(db, notesDir);
+  const res = await follow(app, { title: "Some Title" });
+  expect(res.status).toBe(201);
+  expect(await res.json()).toEqual({ note: "Some Title" });
+  const path = join(notesDir, "Some Title.md");
+  expect(readFileSync(path, "utf8")).toBe("# Some Title\n\n");
+  writeFileSync(path, "# Some Title\n\nmine\n");
+  const again = await follow(app, { title: "Some Title" });
+  expect(again.status).toBe(200);
+  expect(await again.json()).toEqual({ note: "Some Title" });
+  expect(readFileSync(path, "utf8")).toBe("# Some Title\n\nmine\n");
+  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+});
+
+test("following a link with no title, or a blank one, is refused and creates nothing", async () => {
+  const app = createApp(db, notesDir);
+  const bad = await follow(app, { text: "Some Title" });
+  expect(bad.status).toBe(400);
+  expect(await bad.json()).toEqual({ error: "Expected { title: string }" });
+  const blank = await follow(app, { title: "  " });
+  expect(blank.status).toBe(400);
+  expect(((await blank.json()) as { error: string }).error).toStartWith("Not a note title");
+  expect(readdirSync(dir)).not.toContain("notes");
+});
+
+test("a captured link opens its note, which lists today's note under its backlinks", async () => {
+  const app = createApp(db, notesDir);
+  expect((await capture(app, "read [[Some Title]]")).status).toBe(201);
+  expect((await follow(app, { title: "Some Title" })).status).toBe(201);
+  const res = await app.request("/api/notes/Some%20Title");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({
+    note: "Some Title",
+    text: "# Some Title\n\n",
+    backlinks: [localDate(new Date())],
+  });
 });

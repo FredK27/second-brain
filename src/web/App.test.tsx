@@ -17,14 +17,17 @@ let posts: number;
 let answerCapture: () => Promise<Response>;
 let answerSearch: (url: string) => Promise<Response>;
 let answerOpen: (url: string) => Promise<Response>;
+let answerCreate: (body: unknown) => Promise<Response>;
 const realFetch = globalThis.fetch;
 
 beforeEach(async () => {
   posts = 0;
-  globalThis.fetch = (async (url: string) => {
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === "/api/today") return Response.json(today);
     if (url.startsWith("/api/search")) return answerSearch(url);
     if (url.startsWith("/api/notes/")) return answerOpen(url);
+    if (url === "/api/notes") return answerCreate(JSON.parse(String(init?.body)));
+    if (url !== "/api/captures") throw new Error(`unexpected fetch ${url}`);
     posts++;
     return answerCapture();
   }) as typeof fetch;
@@ -91,6 +94,7 @@ test("pressing Enter twice before the save answers sends one capture", async () 
 });
 
 const searchBox = () => container.querySelector("input[type=search]") as HTMLInputElement;
+const resultItems = () => container.querySelectorAll("ul[aria-label='Search results'] li");
 
 async function search(text: string) {
   await act(async () => {
@@ -108,7 +112,7 @@ test("typing in Search shows each note containing the word, with its matching li
     ]);
   };
   await search("cat");
-  const results = [...container.querySelectorAll("li")].map((li) => li.textContent);
+  const results = [...resultItems()].map((li) => li.textContent);
   expect(results).toEqual(["2026-11-04- 09:30 cat nap- 10:00 category", "2026-11-01- 08:00 fed the cat"]);
   expect(posts).toBe(0);
 });
@@ -121,9 +125,9 @@ test("a word in no note shows an empty result, not an error", async () => {
 });
 
 const opened = () => container.querySelector("article[aria-label='Opened note']");
-const resultButton = () => container.querySelector("li button") as HTMLButtonElement;
+const resultButton = () => container.querySelector("ul[aria-label='Search results'] button") as HTMLButtonElement;
 const click = (el: HTMLElement) => act(async () => el.click());
-const old = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n" };
+const old = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n", backlinks: [] };
 
 async function searchCat() {
   answerSearch = async () => Response.json([{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }]);
@@ -152,7 +156,7 @@ test("a note that can't be opened shows the error and keeps the results", async 
   expect(alertText()).toBe("No note named “2026-11-04”");
   expect(container.querySelector("[role=alert]")?.parentElement).toBe(document.activeElement as HTMLElement);
   expect(opened()).toBeNull();
-  expect(container.querySelectorAll("li")).toHaveLength(1);
+  expect(resultItems()).toHaveLength(1);
 });
 
 const closeButton = () => [...opened()!.querySelectorAll("button")].find((b) => b.textContent === "Close")!;
@@ -163,9 +167,9 @@ test("Close hides the opened note and returns focus to the result that opened it
       { note: "2026-11-04", lines: ["- 09:30 cat nap"] },
       { note: "2026-11-01", lines: ["- 08:00 fed the cat"] },
     ]);
-  answerOpen = async () => Response.json({ note: "2026-11-01", text: "# 2026-11-01\n\n- 08:00 fed the cat\n" });
+  answerOpen = async () => Response.json({ note: "2026-11-01", text: "# 2026-11-01\n\n- 08:00 fed the cat\n", backlinks: [] });
   await search("cat");
-  const second = container.querySelectorAll("li button")[1] as HTMLButtonElement;
+  const second = resultItems()[1]!.querySelector("button") as HTMLButtonElement;
   await click(second);
   await click(closeButton());
   expect(opened()).toBeNull();
@@ -181,4 +185,52 @@ test("Close returns focus to the search box when the result that opened it is go
   await click(closeButton());
   expect(opened()).toBeNull();
   expect(document.activeElement).toBe(searchBox());
+});
+
+const linked = { date: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 read [[Some Title]]\n" };
+const someTitle = { note: "Some Title", text: "# Some Title\n\n", backlinks: ["2026-11-05"] };
+const button = (within: Element | null, name: string) =>
+  [...(within?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name) as HTMLButtonElement;
+const backlinks = () => opened()?.querySelector("section[aria-label='Backlinks']");
+
+async function captureLink() {
+  answerCapture = async () => Response.json(linked, { status: 201 });
+  await type("read [[Some Title]]");
+  await press("Enter", input());
+}
+
+test("a [[link]] in today's note shows as a button named by its title", async () => {
+  await captureLink();
+  expect(noteText()).toBe("# 2026-11-05\n\n- 09:07 read Some Title\n");
+  expect(button(container.querySelector("pre"), "Some Title")).toBeDefined();
+});
+
+test("clicking a link creates its note, opens it, and lists today's note under Backlinks; a backlink opens", async () => {
+  const calls: string[] = [];
+  answerCreate = async (body) => {
+    calls.push(`POST /api/notes ${JSON.stringify(body)}`);
+    return Response.json({ note: "Some Title" }, { status: 201 });
+  };
+  answerOpen = async (url) => {
+    calls.push(`GET ${url}`);
+    return Response.json(url === "/api/notes/Some%20Title" ? someTitle : { note: "2026-11-05", text: linked.text, backlinks: [] });
+  };
+  await captureLink();
+  await click(button(container.querySelector("pre"), "Some Title"));
+  expect(calls).toEqual(['POST /api/notes {"title":"Some Title"}', "GET /api/notes/Some%20Title"]);
+  expect(opened()?.querySelector("h2")?.textContent).toBe("Some Title");
+  expect(backlinks()?.textContent).toBe("Backlinks2026-11-05");
+  await click(button(backlinks()!, "2026-11-05"));
+  expect(calls.at(-1)).toBe("GET /api/notes/2026-11-05");
+  expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-05");
+  expect(backlinks()?.textContent).toBe("BacklinksNo notes link here.");
+  expect(posts).toBe(1); // following links is not capturing
+});
+
+test("a link whose note can't be created shows the error", async () => {
+  answerCreate = async () => Response.json({ error: "Could not create: disk full" }, { status: 500 });
+  await captureLink();
+  await click(button(container.querySelector("pre"), "Some Title"));
+  expect(alertText()).toBe("Could not create: disk full");
+  expect(opened()).toBeNull();
 });
