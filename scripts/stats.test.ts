@@ -9,7 +9,9 @@ import { lastDays, statsReport } from "./stats";
 test("with no database at all, stats prints 14 zero rows and zero totals, and creates no file", () => {
   const empty = mkdtempSync(join(tmpdir(), "stats-test-"));
   try {
-    const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env: { ...process.env, DATA_DIR: empty }, stdout: "pipe" });
+    // Run the child in this process's zone (bun test forces UTC here) so both agree on today's date.
+    const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env: { ...process.env, DATA_DIR: empty, TZ }, stdout: "pipe" });
     expect(p.exitCode).toBe(0);
     const lines = p.stdout.toString().trimEnd().split(/\r?\n/);
     expect(lines).toHaveLength(17);
@@ -60,7 +62,8 @@ test("each event counts on its own day; the summary totals, averages and counts 
 
 test("the 14 days stay consecutive across a DST change", () => {
   // bun test runs in UTC, which has no DST; switch to a zone that springs forward on 2026-03-08.
-  const saved = process.env.TZ;
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const saved = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
     expect(lastDays(new Date(2026, 2, 10))).toEqual([
@@ -68,7 +71,6 @@ test("the 14 days stay consecutive across a DST change", () => {
       ...Array.from({ length: 10 }, (_, i) => `2026-03-${String(i + 1).padStart(2, "0")}`),
     ]);
   } finally {
-    if (saved === undefined) delete process.env.TZ;
-    else process.env.TZ = saved;
+    process.env.TZ = saved;
   }
 });
