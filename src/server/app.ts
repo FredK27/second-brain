@@ -48,21 +48,21 @@ export function createApp(db: Database, notesDir: string): Hono {
   });
 
   // Following a `[[title]]` link: makes sure the note exists (created with its heading when missing,
-  // never overwritten) and answers its id. The UI then opens it through GET /api/notes/:id, so every
+  // never overwritten) and answers its id as spelled on disk. The UI then opens it through GET /api/notes/:id, so every
   // open is still counted in one place.
   app.post("/api/notes", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { title?: unknown } | null;
     if (typeof body?.title !== "string") return c.json({ error: "Expected { title: string }" }, 400);
 
-    let made;
+    let note;
     try {
-      made = ensureTitledNote(notesDir, body.title);
+      note = ensureTitledNote(notesDir, body.title);
     } catch (err) {
       console.error("create failed:", err);
       return c.json({ error: `Could not create: ${(err as Error).message}` }, 500);
     }
-    if (!made) return c.json({ error: `Not a note title: “${body.title}”` }, 400);
-    return c.json({ note: made.note }, made.created ? 201 : 200);
+    if (!note) return c.json({ error: `Not a note title: “${body.title}”` }, 400);
+    return c.json({ note });
   });
 
   // Appends one thought to today's note and answers with the note as saved.

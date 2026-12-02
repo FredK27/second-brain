@@ -133,19 +133,19 @@ test("a title names its note: trimmed, with characters invalid in file names rep
 });
 
 test("following a link creates the titled note with only its heading, and never overwrites it", () => {
-  expect(ensureTitledNote(notesDir, " Some Title ")).toEqual({ note: "Some Title", created: true });
+  expect(ensureTitledNote(notesDir, " Some Title ")).toBe("Some Title");
   const path = join(notesDir, "Some Title.md");
   expect(readFileSync(path, "utf8")).toBe("# Some Title\n\n");
   writeFileSync(path, "# Some Title\n\nedited by hand\n");
-  expect(ensureTitledNote(notesDir, "Some Title")).toEqual({ note: "Some Title", created: false });
+  expect(ensureTitledNote(notesDir, "Some Title")).toBe("Some Title");
   expect(readFileSync(path, "utf8")).toBe("# Some Title\n\nedited by hand\n");
 });
 
 test("a link to a date finds that daily note; a link can't reach outside the notes folder", () => {
   writeNote("2026-11-04.md", "# 2026-11-04\n\n- 09:30 cat nap\n");
-  expect(ensureTitledNote(notesDir, "2026-11-04")).toEqual({ note: "2026-11-04", created: false });
+  expect(ensureTitledNote(notesDir, "2026-11-04")).toBe("2026-11-04");
   expect(readFileSync(join(notesDir, "2026-11-04.md"), "utf8")).toBe("# 2026-11-04\n\n- 09:30 cat nap\n");
-  expect(ensureTitledNote(notesDir, "../x")).toEqual({ note: "..-x", created: true });
+  expect(ensureTitledNote(notesDir, "../x")).toBe("..-x");
   expect(ensureTitledNote(notesDir, "  ")).toBeNull();
   expect(readdirSync(root)).toEqual(["notes"]);
   expect(readdirSync(notesDir).sort()).toEqual(["..-x.md", "2026-11-04.md"]);
@@ -159,6 +159,16 @@ test("backlinks are every note linking to the note, newest first, by the note's 
   expect(backlinks(notesDir, "Some Title")).toEqual(["Plans", "2026-11-05", "2026-11-01"]);
   expect(backlinks(notesDir, "a-b")).toEqual(["2026-11-05"]);
   expect(backlinks(notesDir, "Nobody")).toEqual([]);
+});
+
+test("a note is named ignoring letter case: one file, one id, and backlinks from every spelling", () => {
+  writeNote("2026-11-20.md", "# 2026-11-20\n\n- 09:00 met [[Bob Smith]]\n");
+  writeNote("2026-11-21.md", "# 2026-11-21\n\n- 09:00 called [[bob smith]]\n");
+  expect(ensureTitledNote(notesDir, "Bob Smith")).toBe("Bob Smith");
+  expect(ensureTitledNote(notesDir, "bob smith")).toBe("Bob Smith");
+  expect(readdirSync(notesDir).sort()).toEqual(["2026-11-20.md", "2026-11-21.md", "Bob Smith.md"]);
+  expect(readNote(notesDir, "BOB SMITH")).toEqual({ note: "Bob Smith", text: "# Bob Smith\n\n" });
+  expect(backlinks(notesDir, "Bob Smith")).toEqual(["2026-11-21", "2026-11-20"]);
 });
 
 test("with no notes folder nothing links anywhere", () => {

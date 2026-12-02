@@ -20,7 +20,7 @@
 - `src/server/notes.ts` (new in Phase 1): reads, searches and appends markdown note files, creates titled notes and finds backlinks, and owns the 7-day "old" rule (`isOld`) and the titled-note file-name rule (`noteIdForTitle`). The only code that touches the notes folder.
 - `src/links.ts`: the `[[...]]` link rule, pure and import-free, shared by the server (backlinks) and the UI (rendering links).
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box, search, and the opened-note panel. Clicking a search result, a backlink or a `[[link]]` (in today's note or the opened one) opens that note in the panel through `GET /api/notes/:id`, which answers the note with its backlinks and records `old_note_opened` when the note is old; a link first calls `POST /api/notes` with its title, which creates the titled note when it is missing (never overwriting) and answers its id. Close returns focus to the search result that opened the note, or to the search box. The rules behind each part live in React-free modules beside it (`capture.ts`, `search.ts`, `open.ts`) so `bun test` covers them.
+- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box, search, and the opened-note panel. Clicking a search result, a backlink or a `[[link]]` (in today's note or the opened one) opens that note in the panel through `GET /api/notes/:id`, which answers the note with its backlinks and records `old_note_opened` when the note is old; a link first calls `POST /api/notes` with its title, which creates the titled note when it is missing (never overwriting) and answers its id as spelled on disk. Close returns focus to the search result that opened the note, or to the search box. The rules behind each part live in React-free modules beside it (`capture.ts`, `search.ts`, `open.ts`) so `bun test` covers them.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (`*.test.tsx` for UI) beside the code.
 
@@ -29,7 +29,7 @@
   - A daily note is `YYYY-MM-DD.md` (local date), starting with `# YYYY-MM-DD`. Each capture appends one line: `- HH:MM <text>` (local time).
   - A titled note (Phase 4) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`.
   - Search reads the note files on every query (no index): a note's id is its file name without `.md`, and a line matches when it contains the word, ignoring case. About 10 ms for 1,000 notes. Anything that lists notes reads the files that exist, never the today-note reader.
-  - A link is `[[Title]]` on one line; it names the note whose id is its title under the file-name rule above. A titled note is created only by following a link to it.
+  - A link is `[[Title]]` on one line; it names the note whose id is its title under the file-name rule above, ignoring letter case (macOS and Windows treat `Bob Smith.md` and `bob smith.md` as one file, so the app does everywhere). A titled note is created only by following a link to it.
   - Backlinks read the note files on every open, as search does (no links table): a note's backlinks are the notes with a link naming it, newest first.
   - A note's created date: the date in a daily note's name. Titled notes have none recorded yet, so they are never old.
 - **SQLite at `<DATA_DIR>/app.db`**, created on first start, never committed. Holds:
@@ -53,7 +53,7 @@ With no data (or no database file yet), it prints 14 zero rows and zero totals, 
 - Local only: the server binds to `127.0.0.1`, no auth because it is single user on localhost.
 - No outside network calls in this release. No API keys are needed; `.env.example` exists for the later optional `ANTHROPIC_API_KEY`.
 - The app never deletes or rewrites a note file. Writes are appends, or creating a new file.
-- Path safety: note names from the browser are never used as paths directly; `src/server/notes.ts` resolves them and refuses anything outside `<DATA_DIR>/notes/`.
+- Path safety: note names from the browser are never used as paths directly; `src/server/notes.ts` only reads a note whose name it finds in the listing of `<DATA_DIR>/notes/`, and only creates files named by `noteIdForTitle`, which never holds a separator.
 
 ## Decisions deferred
 - Search ranking beyond "contains the word": settle when search results exceed one screen in real use.

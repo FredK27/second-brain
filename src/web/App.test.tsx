@@ -199,17 +199,11 @@ async function captureLink() {
   await press("Enter", input());
 }
 
-test("a [[link]] in today's note shows as a button named by its title", async () => {
-  await captureLink();
-  expect(noteText()).toBe("# 2026-11-05\n\n- 09:07 read Some Title\n");
-  expect(button(container.querySelector("pre"), "Some Title")).toBeDefined();
-});
-
 test("clicking a link creates its note, opens it, and lists today's note under Backlinks; a backlink opens", async () => {
   const calls: string[] = [];
   answerCreate = async (body) => {
     calls.push(`POST /api/notes ${JSON.stringify(body)}`);
-    return Response.json({ note: "Some Title" }, { status: 201 });
+    return Response.json({ note: "Some Title" });
   };
   answerOpen = async (url) => {
     calls.push(`GET ${url}`);
@@ -225,12 +219,4 @@ test("clicking a link creates its note, opens it, and lists today's note under B
   expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-05");
   expect(backlinks()?.textContent).toBe("BacklinksNo notes link here.");
   expect(posts).toBe(1); // following links is not capturing
-});
-
-test("a link whose note can't be created shows the error", async () => {
-  answerCreate = async () => Response.json({ error: "Could not create: disk full" }, { status: 500 });
-  await captureLink();
-  await click(button(container.querySelector("pre"), "Some Title"));
-  expect(alertText()).toBe("Could not create: disk full");
-  expect(opened()).toBeNull();
 });

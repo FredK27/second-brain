@@ -1,11 +1,11 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { linkTitles } from "../links";
 
 // The only code that touches the notes folder. Notes are plain markdown and the source of truth:
 // this module reads notes, and only creates a note or appends to one, never rewrites or deletes.
-// A note name from the browser is never used as a path directly: notePath refuses any name that
-// resolves outside the notes folder.
+// A note name from the browser is never used as a path directly: readNote only reads a note whose
+// name it found in the notes folder's listing, so nothing outside the folder can be named.
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -70,11 +70,27 @@ export type Note = { note: string; text: string };
  * missing notes folder has no notes. Read errors are thrown to the caller.
  */
 function* eachNote(notesDir: string): Generator<Note> {
+  for (const note of noteIds(notesDir)) yield { note, text: readFileSync(join(notesDir, `${note}.md`), "utf8") };
+}
+
+/** The id of every note on disk: each `*.md` file's name without `.md`. */
+function* noteIds(notesDir: string): Generator<string> {
   if (!existsSync(notesDir)) return;
   for (const entry of readdirSync(notesDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-    yield { note: entry.name.slice(0, -".md".length), text: readFileSync(join(notesDir, entry.name), "utf8") };
+    if (entry.isFile() && entry.name.endsWith(".md")) yield entry.name.slice(0, -".md".length);
   }
+}
+
+/**
+ * Whether two ids name the same note. They do when they differ only in letter case: macOS and
+ * Windows treat `Bob Smith.md` and `bob smith.md` as one file, so the app does too, on every system.
+ */
+const sameNote = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The id, as spelled on disk, of the note `id` names, or null when there is none. */
+function findNote(notesDir: string, id: string): string | null {
+  for (const note of noteIds(notesDir)) if (sameNote(note, id)) return note;
+  return null;
 }
 
 /** Newest first: ids compare as text, so dated notes sort by date. */
@@ -100,35 +116,25 @@ export function searchNotes(notesDir: string, query: string): SearchHit[] {
 
 /**
  * The ids of every note that links to note `id` with `[[...]]`, newest first. A link names a note
- * by its title, so `[[a/b]]` links to the note `a-b`. Read errors are thrown to the caller.
+ * by its title, ignoring case, so `[[a/B]]` links to the note `a-b`. Read errors are thrown to the caller.
  */
 export function backlinks(notesDir: string, id: string): string[] {
   const linking: Note[] = [];
   for (const note of eachNote(notesDir)) {
-    if (linkTitles(note.text).some((title) => noteIdForTitle(title) === id)) linking.push(note);
+    const named = (title: string) => sameNote(noteIdForTitle(title) ?? "", id);
+    if (linkTitles(note.text).some(named)) linking.push(note);
   }
   return linking.sort(byNewest).map((n) => n.note);
 }
 
 /**
- * The file for note `id`, or null when the name would resolve outside the notes folder (`..`, a
- * separator, an absolute path). The one guard between a name from the browser and a path.
- */
-function notePath(notesDir: string, id: string): string | null {
-  if (!id || id.includes("\0")) return null;
-  const dir = resolve(notesDir);
-  const path = resolve(dir, `${id}.md`);
-  return dirname(path) === dir ? path : null;
-}
-
-/**
- * The note named `id`, or null when there is no such note or the name is outside the notes folder.
- * Never creates anything. Read errors are thrown to the caller.
+ * The note `id` names, under its id as spelled on disk, or null when the notes folder holds no such
+ * note (a name outside the folder never matches its listing). Never creates anything. Read errors
+ * are thrown to the caller.
  */
 export function readNote(notesDir: string, id: string): Note | null {
-  const path = notePath(notesDir, id);
-  if (!path || !existsSync(path)) return null;
-  return { note: id, text: readFileSync(path, "utf8") };
+  const note = findNote(notesDir, id);
+  return note === null ? null : { note, text: readFileSync(join(notesDir, `${note}.md`), "utf8") };
 }
 
 /**
@@ -141,23 +147,23 @@ export function noteIdForTitle(title: string): string | null {
 }
 
 /**
- * Makes sure the note `[[title]]` links to exists: creates it with its `# Title` heading when it is
- * missing, and never overwrites one that exists (a daily note named by its date is simply found).
- * Returns its id and whether it was created, or null when the title names no note. Write errors are
- * thrown to the caller.
+ * Makes sure the note `[[title]]` links to exists, and returns its id as spelled on disk: an existing
+ * note it names (in any letter case, a daily note too) is found, and otherwise it is created with its
+ * `# Title` heading. Never overwrites. Null when the title is blank. Write errors are thrown to the caller.
  */
-export function ensureTitledNote(notesDir: string, title: string): { note: string; created: boolean } | null {
+export function ensureTitledNote(notesDir: string, title: string): string | null {
   const id = noteIdForTitle(title);
-  const path = id && notePath(notesDir, id);
-  if (!id || !path) return null;
+  if (!id) return null;
+  const existing = findNote(notesDir, id);
+  if (existing !== null) return existing;
   mkdirSync(notesDir, { recursive: true });
   try {
-    writeFileSync(path, `# ${title.trim()}\n\n`, { flag: "wx" }); // "wx": never overwrites
-    return { note: id, created: true };
+    // The id holds no separator, so the file is inside the notes folder; "wx" never overwrites.
+    writeFileSync(join(notesDir, `${id}.md`), `# ${title.trim()}\n\n`, { flag: "wx" });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    return { note: id, created: false };
   }
+  return id;
 }
 
 /**

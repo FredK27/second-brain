@@ -204,21 +204,6 @@ const follow = (app: ReturnType<typeof createApp>, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-test("following a link to a missing note creates it on disk; following it again changes nothing", async () => {
-  const app = createApp(db, notesDir);
-  const res = await follow(app, { title: "Some Title" });
-  expect(res.status).toBe(201);
-  expect(await res.json()).toEqual({ note: "Some Title" });
-  const path = join(notesDir, "Some Title.md");
-  expect(readFileSync(path, "utf8")).toBe("# Some Title\n\n");
-  writeFileSync(path, "# Some Title\n\nmine\n");
-  const again = await follow(app, { title: "Some Title" });
-  expect(again.status).toBe(200);
-  expect(await again.json()).toEqual({ note: "Some Title" });
-  expect(readFileSync(path, "utf8")).toBe("# Some Title\n\nmine\n");
-  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
-});
-
 test("following a link with no title, or a blank one, is refused and creates nothing", async () => {
   const app = createApp(db, notesDir);
   const bad = await follow(app, { text: "Some Title" });
@@ -233,7 +218,8 @@ test("following a link with no title, or a blank one, is refused and creates not
 test("a captured link opens its note, which lists today's note under its backlinks", async () => {
   const app = createApp(db, notesDir);
   expect((await capture(app, "read [[Some Title]]")).status).toBe(201);
-  expect((await follow(app, { title: "Some Title" })).status).toBe(201);
+  expect(await (await follow(app, { title: "Some Title" })).json()).toEqual({ note: "Some Title" });
+  expect(readFileSync(join(notesDir, "Some Title.md"), "utf8")).toBe("# Some Title\n\n");
   const res = await app.request("/api/notes/Some%20Title");
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({
