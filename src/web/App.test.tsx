@@ -141,6 +141,7 @@ test("clicking a search result opens that note and shows its text", async () => 
   await click(resultButton());
   expect(urls).toEqual(["/api/notes/2026-11-04"]);
   expect(opened()?.querySelector("pre")?.textContent).toBe(old.text);
+  expect(opened()?.parentElement).toBe(document.activeElement as HTMLElement); // focus moves to the note, scrolling it into view
   expect(noteText()).toBe(today.text); // today's note is still the first on screen
 });
 
@@ -149,6 +150,7 @@ test("a note that can't be opened shows the error and keeps the results", async 
   await searchCat();
   await click(resultButton());
   expect(alertText()).toBe("No note named “2026-11-04”");
+  expect(container.querySelector("[role=alert]")?.parentElement).toBe(document.activeElement as HTMLElement);
   expect(opened()).toBeNull();
   expect(container.querySelectorAll("li")).toHaveLength(1);
 });

@@ -29,6 +29,7 @@ export function App() {
   const search = useMemo(() => createSearch(setFound), []);
   const [opened, setOpened] = useState<OpenView | null>(null);
   const open = useMemo(() => createOpen(setOpened), []);
+  const openedBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch("/api/today")
@@ -36,6 +37,12 @@ export function App() {
       .then((today: DailyNote) => setNote(today))
       .catch((err: Error) => setError(`Could not load today's note: ${err.message}`));
   }, []);
+
+  // Each answer to an open moves focus to the note (or why it failed), which scrolls it into view:
+  // it renders above the results, so a result clicked far down the list would otherwise seem to do nothing.
+  useEffect(() => {
+    if (opened) openedBox.current?.focus();
+  }, [opened]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -83,19 +90,24 @@ export function App() {
           style={box}
         />
       </label>
-      {opened?.ok && (
-        <article aria-label="Opened note" style={{ marginTop: "1rem" }}>
-          <h2 style={{ overflowWrap: "anywhere" }}>{opened.note.note}</h2>
-          <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" }}>{opened.note.text}</pre>
-          <button type="button" onClick={() => setOpened(null)}>
-            Close
-          </button>
-        </article>
-      )}
-      {opened && !opened.ok && (
-        <p role="alert" style={alertStyle}>
-          {opened.error}
-        </p>
+      {opened && (
+        <div ref={openedBox} tabIndex={-1} style={{ marginTop: "1rem" }}>
+          {opened.ok ? (
+            <article aria-label="Opened note">
+              <h2 style={{ overflowWrap: "anywhere" }}>{opened.note.note}</h2>
+              <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" }}>
+                {opened.note.text}
+              </pre>
+              <button type="button" onClick={() => setOpened(null)}>
+                Close
+              </button>
+            </article>
+          ) : (
+            <p role="alert" style={alertStyle}>
+              {opened.error}
+            </p>
+          )}
+        </div>
       )}
       {found && !found.ok && (
         <p role="alert" style={alertStyle}>

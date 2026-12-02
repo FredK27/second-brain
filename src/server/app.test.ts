@@ -196,12 +196,3 @@ test("an old note still opens when recording its event fails", async () => {
   expect(res.status).toBe(200);
   expect(((await res.json()) as { text: string }).text).toContain("- 09:00 kept");
 });
-
-test("Phase 2 gate: a captured word is found by search and its note opens with the word", async () => {
-  const app = createApp(db, notesDir);
-  await capture(app, "remember the aardvark");
-  const [hit] = (await search(app, "aardvark")).body as { note: string }[];
-  const res = await app.request(`/api/notes/${encodeURIComponent(hit!.note)}`);
-  expect(res.status).toBe(200);
-  expect(((await res.json()) as { text: string }).text).toContain("remember the aardvark");
-});

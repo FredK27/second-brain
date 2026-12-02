@@ -127,6 +127,17 @@ test("a note is old when it was created more than 7 days before the day it is op
   expect(isOld("2026-12-02", opened)).toBe(false); // today
   expect(isOld("Ideas", opened)).toBe(false); // titled notes have no created date yet
   expect(isOld("2026-11-25", new Date(2026, 11, 2, 23, 59))).toBe(false); // the time of day never counts
-  expect(isOld("2026-03-02", new Date(2026, 2, 10, 0, 30))).toBe(true); // 8 days across a DST change
-  expect(isOld("2026-10-27", new Date(2026, 10, 3, 23, 30))).toBe(false); // 7 days across a DST change
+});
+
+test("a daylight saving change never shifts the 7-day rule", () => {
+  // bun test runs in UTC, which has no DST, so use a zone that has one; build the dates after setting it.
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    expect(isOld("2026-03-02", new Date(2026, 2, 10, 0, 30))).toBe(true); // 8 days across spring forward
+    expect(isOld("2026-10-27", new Date(2026, 10, 3, 23, 30))).toBe(false); // 7 days across fall back
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });
