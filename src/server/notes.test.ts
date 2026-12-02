@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendCapture, readToday } from "./notes";
+import { appendCapture, localDate, readToday, searchNotes } from "./notes";
 
 let notesDir: string;
 let root: string;
@@ -45,4 +45,60 @@ test("a capture is one line: newlines become spaces", () => {
 test("today's note reads as just its heading before any capture, without creating it", () => {
   expect(readToday(notesDir, now)).toEqual({ date: "2026-11-05", text: "# 2026-11-05\n\n" });
   expect(existsSync(notesDir)).toBe(false);
+});
+
+const writeNote = (name: string, text: string) => {
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, name), text);
+};
+
+test("search finds every note containing the word, with its matching lines, ignoring case, newest first", () => {
+  writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 fed the Cat\n- 08:05 coffee\n");
+  writeNote("2026-11-03.md", "# 2026-11-03\r\n\r\n- 10:00 no match here\r\n");
+  writeNote("2026-11-04.md", "# 2026-11-04\n\n- 09:00 category theory\n- 09:30 CAT nap\n");
+  writeNote("cat.txt", "cat cat cat");
+  expect(searchNotes(notesDir, " cat ")).toEqual([
+    { note: "2026-11-04", lines: ["- 09:00 category theory", "- 09:30 CAT nap"] },
+    { note: "2026-11-01", lines: ["- 08:00 fed the Cat"] },
+  ]);
+});
+
+test("a word in no note finds nothing, and so does an empty query", () => {
+  writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 coffee\n");
+  expect(searchNotes(notesDir, "zebra")).toEqual([]);
+  expect(searchNotes(notesDir, "")).toEqual([]);
+  expect(searchNotes(notesDir, "  \t ")).toEqual([]);
+});
+
+test("search with no notes folder finds nothing and does not create it", () => {
+  expect(searchNotes(notesDir, "cat")).toEqual([]);
+  expect(existsSync(notesDir)).toBe(false);
+});
+
+test("a day with no file is not a note: its bare heading is never found", () => {
+  writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 coffee\n");
+  // The real today, as searchNotes has no clock: a search that read today's note would find its heading.
+  const today = localDate(new Date());
+  expect(readToday(notesDir).text).toContain(today);
+  expect(searchNotes(notesDir, today)).toEqual([]);
+});
+
+test("search over 1,000 notes finds exactly the notes with the word, within half a second", () => {
+  mkdirSync(notesDir, { recursive: true });
+  const expected = [];
+  for (let i = 0; i < 1000; i++) {
+    const name = `note-${String(i).padStart(4, "0")}`;
+    const lines = Array.from({ length: 20 }, (_, n) => `- 09:${String(n).padStart(2, "0")} an ordinary thought, line ${n}`);
+    if (i % 200 === 7) {
+      lines[5] = "- 09:05 the word is marmalade";
+      expected.unshift({ note: name, lines: [lines[5]] });
+    }
+    writeFileSync(join(notesDir, `${name}.md`), `# ${name}\n\n${lines.join("\n")}\n`);
+  }
+  const start = performance.now();
+  const hits = searchNotes(notesDir, "marmalade");
+  const ms = performance.now() - start;
+  expect(hits).toEqual(expected);
+  expect(hits).toHaveLength(5);
+  expect(ms).toBeLessThan(500);
 });

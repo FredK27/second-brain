@@ -17,9 +17,9 @@
 - Browser UI -> HTTP API under `/api` -> markdown files and one SQLite file.
 - `src/server/app.ts`: the API routes under `/api`, plus `/health`.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
-- `src/server/notes.ts` (new in Phase 1): reads and appends markdown note files. The only code that touches the notes folder.
+- `src/server/notes.ts` (new in Phase 1): reads, searches and appends markdown note files. The only code that touches the notes folder.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box.
+- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box, and search.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (`*.test.tsx` for UI) beside the code.
 
@@ -27,10 +27,10 @@
 - **Notes are markdown files**, the source of truth, under `<DATA_DIR>/notes/`.
   - A daily note is `YYYY-MM-DD.md` (local date), starting with `# YYYY-MM-DD`. Each capture appends one line: `- HH:MM <text>` (local time).
   - A titled note (Phase 4) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`.
+  - Search reads the note files on every query (no index): a note's id is its file name without `.md`, and a line matches when it contains the word, ignoring case. About 10 ms for 1,000 notes. Anything that lists notes reads the files that exist, never the today-note reader.
   - A note's created date: the date in a daily note's name; for a titled note, the date it was first created, recorded in SQLite.
 - **SQLite at `<DATA_DIR>/app.db`**, created on first start, never committed. Holds:
   - Events: `note_captured` and `old_note_opened` (the note's id and the local date). `bun run stats` reads only these.
-  - Phase 2: a search index of note text, rebuilt from the files on start and updated on each capture.
   - Phase 4: links between notes, derived from `[[...]]` in the files and rebuildable from them.
 - "Old" means a note created more than 7 days before the day it is opened. `old_note_opened` is written at most once per note per day.
 - Resurfacing (Phase 3) picks 3 old notes at random with the local date as the seed, so the list is stable all day and across restarts.
@@ -55,5 +55,5 @@ With no data (or no database file yet), it prints 14 zero rows and zero totals, 
 
 ## Decisions deferred
 - Search ranking beyond "contains the word": settle when search results exceed one screen in real use.
-- Watching the notes folder for edits while the app runs: Phase 2 rebuilds the index on start only. Settle if the owner edits files with the app open and misses results.
+- A search index: add one if a search over the real notes takes more than ~200 ms. Until then search reads the files on each query, so edits made in a text editor, with the app running or not, are found without watching the folder.
 - Asking notes with an AI model: a later release, using the Anthropic SDK with `ANTHROPIC_API_KEY`, and a fake in tests.

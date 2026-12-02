@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -111,4 +111,38 @@ test("a capture still succeeds when recording its event fails", async () => {
   const res = await capture(createApp(db, notesDir), "kept");
   expect(res.status).toBe(201);
   expect(readFileSync(join(notesDir, `${localDate(new Date())}.md`), "utf8")).toContain(" kept\n");
+});
+
+const search = async (app: ReturnType<typeof createApp>, query?: string) => {
+  const res = await app.request(query === undefined ? "/api/search" : `/api/search?q=${encodeURIComponent(query)}`);
+  return { status: res.status, body: await res.json() };
+};
+
+test("a note edited while the app was stopped is found by its new text after it starts", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  const path = join(notesDir, "2026-11-01.md");
+  writeFileSync(path, "# 2026-11-01\n\n- 08:00 apples\n");
+  expect((await search(createApp(db, notesDir), "apples")).body).toEqual([
+    { note: "2026-11-01", lines: ["- 08:00 apples"] },
+  ]);
+
+  writeFileSync(path, "# 2026-11-01\n\n- 08:00 pears\n"); // a text editor, while the app is stopped
+  const restarted = createApp(db, notesDir);
+  expect((await search(restarted, "pears")).body).toEqual([{ note: "2026-11-01", lines: ["- 08:00 pears"] }]);
+  expect((await search(restarted, "apples")).body).toEqual([]);
+});
+
+test("a search that matches nothing, or has no word, answers 200 with no results", async () => {
+  const app = createApp(db, notesDir);
+  await capture(app, "hello world");
+  expect(await search(app, "zzz")).toEqual({ status: 200, body: [] });
+  expect(await search(app)).toEqual({ status: 200, body: [] });
+});
+
+test("a captured thought is found by search", async () => {
+  const app = createApp(db, notesDir);
+  await capture(app, "hello world");
+  const { status, body } = await search(app, "world");
+  expect(status).toBe(200);
+  expect(body).toEqual([{ note: localDate(new Date()), lines: [expect.stringMatching(/^- \d\d:\d\d hello world$/)] }]);
 });
