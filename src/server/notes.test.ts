@@ -77,8 +77,10 @@ test("search with no notes folder finds nothing and does not create it", () => {
 
 test("a day with no file is not a note: its bare heading is never found", () => {
   writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 coffee\n");
-  expect(readToday(notesDir, now).text).toContain(localDate(now));
-  expect(searchNotes(notesDir, localDate(now))).toEqual([]);
+  // The real today, as searchNotes has no clock: a search that read today's note would find its heading.
+  const today = localDate(new Date());
+  expect(readToday(notesDir).text).toContain(today);
+  expect(searchNotes(notesDir, today)).toEqual([]);
 });
 
 test("search over 1,000 notes finds exactly the notes with the word, within half a second", () => {
