@@ -17,17 +17,20 @@ let posts: number;
 let answerCapture: () => Promise<Response>;
 let answerSearch: (url: string) => Promise<Response>;
 let answerOpen: (url: string) => Promise<Response>;
+let answerCreate: (body: unknown) => Promise<Response>;
 let resurfaced: string[];
 const realFetch = globalThis.fetch;
 
 beforeEach(async () => {
   posts = 0;
   resurfaced = ["2026-10-01", "2026-10-09", "2026-10-15"];
-  globalThis.fetch = (async (url: string) => {
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === "/api/today") return Response.json(today);
     if (url === "/api/resurfaced") return Response.json(resurfaced);
     if (url.startsWith("/api/search")) return answerSearch(url);
     if (url.startsWith("/api/notes/")) return answerOpen(url);
+    if (url === "/api/notes") return answerCreate(JSON.parse(String(init?.body)));
+    if (url !== "/api/captures") throw new Error(`unexpected fetch ${url}`);
     posts++;
     return answerCapture();
   }) as typeof fetch;
@@ -128,14 +131,14 @@ test("a word in no note shows an empty result, not an error", async () => {
 const opened = () => container.querySelector("article[aria-label='Opened note']");
 const resultButton = () => results()!.querySelector("li button") as HTMLButtonElement;
 const click = (el: HTMLElement) => act(async () => el.click());
-const old = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n" };
+const old = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n", backlinks: [] };
 
 async function searchCat() {
   answerSearch = async () => Response.json([{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }]);
   await search("cat");
 }
 
-test("clicking a search result opens that note and shows its text", async () => {
+test("clicking a search result opens that note and shows its text under its heading, once", async () => {
   const urls: string[] = [];
   answerOpen = async (url) => {
     urls.push(url);
@@ -145,7 +148,8 @@ test("clicking a search result opens that note and shows its text", async () => 
   expect(resultButton().textContent).toBe("2026-11-04");
   await click(resultButton());
   expect(urls).toEqual(["/api/notes/2026-11-04"]);
-  expect(opened()?.querySelector("pre")?.textContent).toBe(old.text);
+  expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-04");
+  expect(opened()?.querySelector("pre")?.textContent).toBe("- 09:30 cat nap\n");
   expect(opened()?.parentElement).toBe(document.activeElement as HTMLElement); // focus moves to the note, scrolling it into view
   expect(noteText()).toBe(today.text); // today's note is still the first on screen
 });
@@ -168,7 +172,7 @@ test("Close hides the opened note and returns focus to the result that opened it
       { note: "2026-11-04", lines: ["- 09:30 cat nap"] },
       { note: "2026-11-01", lines: ["- 08:00 fed the cat"] },
     ]);
-  answerOpen = async () => Response.json({ note: "2026-11-01", text: "# 2026-11-01\n\n- 08:00 fed the cat\n" });
+  answerOpen = async () => Response.json({ note: "2026-11-01", text: "# 2026-11-01\n\n- 08:00 fed the cat\n", backlinks: [] });
   await search("cat");
   const second = results()!.querySelectorAll("li button")[1] as HTMLButtonElement;
   await click(second);
@@ -214,13 +218,55 @@ test("with fewer than 3 old notes, the home screen shows the ones there are and 
   expect(oldNotes().textContent).toContain("No notes older than 7 days yet.");
 });
 
+test("a first heading that differs from the note's name is shown, not hidden", async () => {
+  answerOpen = async () => Response.json({ ...old, text: "# Cat naps, by hand\n\n- 09:30 cat nap\n" });
+  await searchCat();
+  await click(resultButton());
+  expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-04");
+  expect(opened()?.querySelector("pre")?.textContent).toBe("# Cat naps, by hand\n\n- 09:30 cat nap\n");
+});
+
 test("clicking an old note opens it through the same open as search, which the server counts", async () => {
   const urls: string[] = [];
   answerOpen = async (url) => {
     urls.push(url);
-    return Response.json({ note: "2026-10-09", text: "# 2026-10-09\n\n- 08:00 old idea\n" });
+    return Response.json({ note: "2026-10-09", text: "# 2026-10-09\n\n- 08:00 old idea\n", backlinks: [] });
   };
   await click(oldButtons()[1]!);
   expect(urls).toEqual(["/api/notes/2026-10-09"]);
-  expect(opened()?.querySelector("pre")?.textContent).toBe("# 2026-10-09\n\n- 08:00 old idea\n");
+  expect(opened()?.querySelector("pre")?.textContent).toBe("- 08:00 old idea\n");
+});
+
+const linked = { date: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 read [[Some Title]]\n" };
+const someTitle = { note: "Some Title", text: "# Some Title\n\n", backlinks: ["2026-11-05"] };
+const button = (within: Element | null, name: string) =>
+  [...(within?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name) as HTMLButtonElement;
+const backlinks = () => opened()?.querySelector("section[aria-label='Backlinks']");
+
+async function captureLink() {
+  answerCapture = async () => Response.json(linked, { status: 201 });
+  await type("read [[Some Title]]");
+  await press("Enter", input());
+}
+
+test("clicking a link creates its note, opens it, and lists today's note under Backlinks; a backlink opens", async () => {
+  const calls: string[] = [];
+  answerCreate = async (body) => {
+    calls.push(`POST /api/notes ${JSON.stringify(body)}`);
+    return Response.json({ note: "Some Title" });
+  };
+  answerOpen = async (url) => {
+    calls.push(`GET ${url}`);
+    return Response.json(url === "/api/notes/Some%20Title" ? someTitle : { note: "2026-11-05", text: linked.text, backlinks: [] });
+  };
+  await captureLink();
+  await click(button(container.querySelector("pre"), "Some Title"));
+  expect(calls).toEqual(['POST /api/notes {"title":"Some Title"}', "GET /api/notes/Some%20Title"]);
+  expect(opened()?.querySelector("h2")?.textContent).toBe("Some Title");
+  expect(backlinks()?.textContent).toBe("Backlinks2026-11-05");
+  await click(button(backlinks()!, "2026-11-05"));
+  expect(calls.at(-1)).toBe("GET /api/notes/2026-11-05");
+  expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-05");
+  expect(backlinks()?.textContent).toBe("BacklinksNo notes link here.");
+  expect(posts).toBe(1); // following links is not capturing
 });

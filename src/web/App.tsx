@@ -1,24 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type DailyNote, createCapture, isCaptureKey } from "./capture";
-import { type OpenView, createOpen } from "./open";
+import { NoteText, linkButton } from "./NoteText";
+import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, fetchResurfaced, resurfaceMessage } from "./resurface";
 import { type SearchView, createSearch } from "./search";
 
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
-const linkButton = {
-  font: "inherit",
-  fontWeight: "bold",
-  padding: 0,
-  border: 0,
-  background: "none",
-  color: "inherit",
-  cursor: "pointer",
-  textDecoration: "underline",
-} as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
 
 // The home screen: today's daily note, the capture box that `n` focuses, the day's old notes,
-// search, and the note opened from an old note or a search result.
+// search, and the note opened from an old note, a search result, a `[[link]]` or a backlink.
 export function App() {
   const [note, setNote] = useState<DailyNote | null>(null);
   const [text, setText] = useState("");
@@ -30,7 +21,7 @@ export function App() {
   const search = useMemo(() => createSearch(setFound), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
   const [opened, setOpened] = useState<OpenView | null>(null);
-  const open = useMemo(() => createOpen(setOpened), []);
+  const { open, follow } = useMemo(() => createOpen(setOpened), []);
   const openedBox = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLUListElement>(null);
@@ -72,7 +63,7 @@ export function App() {
 
   return (
     <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
-      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{note?.text}</pre>
+      <NoteText text={note?.text ?? ""} onLink={(title) => void follow(title)} />
       <label style={{ display: "block" }}>
         Capture <small>(press n)</small>
         <input
@@ -134,9 +125,23 @@ export function App() {
           {opened.ok ? (
             <article aria-label="Opened note">
               <h2 style={{ overflowWrap: "anywhere" }}>{opened.note.note}</h2>
-              <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" }}>
-                {opened.note.text}
-              </pre>
+              <NoteText text={withoutHeading(opened.note.text, opened.note.note)} onLink={(title) => void follow(title)} />
+              <section aria-label="Backlinks" style={{ overflowWrap: "anywhere" }}>
+                <h3>Backlinks</h3>
+                {opened.note.backlinks.length ? (
+                  <ul style={{ listStyle: "none", padding: 0 }}>
+                    {opened.note.backlinks.map((id) => (
+                      <li key={id}>
+                        <button type="button" onClick={() => void open(id)} style={linkButton}>
+                          {id}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No notes link here.</p>
+                )}
+              </section>
               <button type="button" onClick={() => close(opened.note.note)}>
                 Close
               </button>

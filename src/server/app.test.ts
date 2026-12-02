@@ -162,7 +162,7 @@ test("opening a note older than 7 days shows it and counts once that day", async
   const id = writeDaily(8, "- 09:00 old thought");
   const res = await app.request(`/api/notes/${id}`);
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ note: id, text: `# ${id}\n\n- 09:00 old thought\n` });
+  expect(await res.json()).toEqual({ note: id, text: `# ${id}\n\n- 09:00 old thought\n`, backlinks: [] });
   expect(openedToday()).toBe(1);
   expect((await app.request(`/api/notes/${id}`)).status).toBe(200);
   expect(openedToday()).toBe(1);
@@ -215,4 +215,36 @@ test("Phase 3 gate: opening a resurfaced note moves today's old_opened", async (
   const [first] = (await (await app.request("/api/resurfaced")).json()) as string[];
   expect((await app.request(`/api/notes/${first}`)).status).toBe(200);
   expect(openedToday()).toBe(1);
+});
+
+const follow = (app: ReturnType<typeof createApp>, body: unknown) =>
+  app.request("/api/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+test("following a link with no title, or a blank one, is refused and creates nothing", async () => {
+  const app = createApp(db, notesDir);
+  const bad = await follow(app, { text: "Some Title" });
+  expect(bad.status).toBe(400);
+  expect(await bad.json()).toEqual({ error: "Expected { title: string }" });
+  const blank = await follow(app, { title: "  " });
+  expect(blank.status).toBe(400);
+  expect(((await blank.json()) as { error: string }).error).toStartWith("Not a note title");
+  expect(readdirSync(dir)).not.toContain("notes");
+});
+
+test("a captured link opens its note, which lists today's note under its backlinks", async () => {
+  const app = createApp(db, notesDir);
+  expect((await capture(app, "read [[Some Title]]")).status).toBe(201);
+  expect(await (await follow(app, { title: "Some Title" })).json()).toEqual({ note: "Some Title" });
+  expect(readFileSync(join(notesDir, "Some Title.md"), "utf8")).toBe("# Some Title\n\n");
+  const res = await app.request("/api/notes/Some%20Title");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({
+    note: "Some Title",
+    text: "# Some Title\n\n",
+    backlinks: [localDate(new Date())],
+  });
 });
