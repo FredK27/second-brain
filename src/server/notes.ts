@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 
 // The only code that touches the notes folder. Notes are plain markdown and the source of truth:
@@ -68,17 +69,27 @@ export type SearchHit = { note: string; lines: string[] };
  */
 export function searchNotes(notesDir: string, query: string): SearchHit[] {
   const word = query.trim().toLowerCase();
-  if (!word || !existsSync(notesDir)) return [];
+  if (!word) return [];
   const hits: SearchHit[] = [];
-  for (const entry of readdirSync(notesDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-    const lines = readFileSync(join(notesDir, entry.name), "utf8")
+  for (const note of listNotes(notesDir)) {
+    const lines = readFileSync(join(notesDir, `${note}.md`), "utf8")
       .split(/\r?\n/)
       .filter((line) => line.toLowerCase().includes(word))
       .map((line) => line.trimEnd());
-    if (lines.length) hits.push({ note: entry.name.slice(0, -".md".length), lines });
+    if (lines.length) hits.push({ note, lines });
   }
   return hits.sort((a, b) => (a.note < b.note ? 1 : a.note > b.note ? -1 : 0));
+}
+
+/**
+ * The id (file name without `.md`) of every note on disk, in no particular order: the one place that
+ * says what a note on disk is. A missing notes folder has none. Read errors are thrown to the caller.
+ */
+export function listNotes(notesDir: string): string[] {
+  if (!existsSync(notesDir)) return [];
+  return readdirSync(notesDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => entry.name.slice(0, -".md".length));
 }
 
 /** One note: its id (the file name without `.md`) and its text. */
@@ -123,4 +134,45 @@ export function isOld(id: string, now = new Date()): boolean {
   const created = createdDate(id);
   if (!created) return false;
   return (utcDay(localDate(now)) - utcDay(created)) / DAY_MS > 7;
+}
+
+/** How many old notes the home screen shows each day. */
+export const RESURFACE_COUNT = 3;
+
+/**
+ * The old notes to show on the local day of `now`: up to RESURFACE_COUNT, picked at random with the
+ * local date as the seed, and never the same set as the day before or after once there are 5 or more
+ * old notes.
+ *
+ * Each day ranks the notes that are old that day by a hash of the date and the id, on its own rather
+ * than by shuffling the folder listing, so the pick does not depend on file-system order or OS. Even
+ * days (counted from 1970-01-01) show their top 3. Odd days show their top 3 unless that equals a
+ * neighbouring even day's set; then the third note is swapped for the next-ranked one that makes the
+ * set differ from both. So every two days in a row differ, and nothing is stored: the list is the same
+ * all day and across restarts, and shifts mid-day only when a note file is added or removed. Read
+ * errors are thrown to the caller.
+ */
+export function resurface(notesDir: string, now = new Date()): string[] {
+  const ids = listNotes(notesDir);
+  const ranked = (offset: number) => {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12);
+    const date = localDate(day);
+    const rank = (id: string) => createHash("sha256").update(`${date}\n${id}`).digest("hex");
+    return ids
+      .filter((id) => isOld(id, day))
+      .map((id) => ({ id, rank: rank(id) }))
+      .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : a.id < b.id ? -1 : 1))
+      .map(({ id }) => id);
+  };
+  const today = ranked(0);
+  const top = today.slice(0, RESURFACE_COUNT);
+  if ((utcDay(localDate(now)) / DAY_MS) % 2 === 0) return top;
+
+  const setOf = (picked: string[]) => [...picked].sort().join("\n");
+  const neighbours = [ranked(-1), ranked(1)].map((r) => setOf(r.slice(0, RESURFACE_COUNT)));
+  for (const last of today.slice(RESURFACE_COUNT - 1)) {
+    const pick = [...today.slice(0, RESURFACE_COUNT - 1), last];
+    if (!neighbours.includes(setOf(pick))) return pick;
+  }
+  return top; // too few old notes to differ from both neighbours
 }

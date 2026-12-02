@@ -17,9 +17,9 @@
 - Browser UI -> HTTP API under `/api` -> markdown files and one SQLite file.
 - `src/server/app.ts`: the API routes under `/api`, plus `/health`.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
-- `src/server/notes.ts` (new in Phase 1): reads, searches and appends markdown note files, and owns the 7-day "old" rule (`isOld`). The only code that touches the notes folder.
+- `src/server/notes.ts` (new in Phase 1): reads, searches and appends markdown note files, owns the 7-day "old" rule (`isOld`), and picks the day's resurfaced notes. The only code that touches the notes folder.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box, search, and the opened-note panel. Clicking a search result opens that note in the panel through `GET /api/notes/:id`, which also records `old_note_opened` when the note is old; Close returns focus to the result. The rules behind each part live in React-free modules beside it (`capture.ts`, `search.ts`, `open.ts`) so `bun test` covers them.
+- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box, the day's old notes, search, and the opened-note panel. Clicking an old note or a search result opens that note in the panel through `GET /api/notes/:id`, which also records `old_note_opened` when the note is old; Close returns focus to the search result that opened it, or to the search box. The rules behind each part live in React-free modules beside it (`capture.ts`, `resurface.ts`, `search.ts`, `open.ts`) so `bun test` covers them.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (`*.test.tsx` for UI) beside the code.
 
@@ -33,7 +33,7 @@
   - Events: `note_captured` and `old_note_opened` (the note's id and the local date). `bun run stats` reads only these.
   - Phase 4: links between notes, derived from `[[...]]` in the files and rebuildable from them.
 - "Old" means a note created more than 7 days before the day it is opened. `old_note_opened` is written at most once per note per day.
-- Resurfacing (Phase 3) picks 3 old notes at random with the local date as the seed, so the list is stable all day and across restarts.
+- Resurfacing (Phase 3) ranks each old note by a hash of the local date and its id and shows the first 3: random, but seeded by the date, so the list is stable all day and across restarts. On odd days a set equal to a neighbouring day's is swapped for the next-ranked one, so with 5 or more old notes no two days in a row show the same 3.
 
 ## `bun run stats` output
 Prints, for the 14 local days ending today:

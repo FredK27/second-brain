@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
-import { appendCapture, isOld, localDate, readNote, readToday, searchNotes } from "./notes";
+import { appendCapture, isOld, localDate, readNote, readToday, resurface, searchNotes } from "./notes";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 export function createApp(db: Database, notesDir: string): Hono {
@@ -18,6 +18,16 @@ export function createApp(db: Database, notesDir: string): Hono {
     } catch (err) {
       console.error("search failed:", err);
       return c.json({ error: `Could not search: ${(err as Error).message}` }, 500);
+    }
+  });
+
+  // The day's old notes for the home screen. Seeing a note is not opening it, so this records nothing.
+  app.get("/api/resurfaced", (c) => {
+    try {
+      return c.json(resurface(notesDir));
+    } catch (err) {
+      console.error("resurfacing failed:", err);
+      return c.json({ error: `Could not load old notes: ${(err as Error).message}` }, 500);
     }
   });
 
