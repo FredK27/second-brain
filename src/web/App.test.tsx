@@ -292,6 +292,7 @@ test("with a note open, a capture goes into it and shows there; with none open, 
   expect(backlinks()?.textContent).toBe("Backlinks2026-11-01");
   expect(noteText()).toBe(today.text);
   expect(input().value).toBe("");
+  expect(document.activeElement).toBe(input()); // the next thought, even one starting with n, is typed
 
   await click(button(opened(), "Close"));
   expect(captureLabel()).toBe("Capture (press n)");

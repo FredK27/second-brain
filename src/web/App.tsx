@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
@@ -24,8 +25,18 @@ export function App() {
   const [found, setFound] = useState<SearchView | null>(null);
   const search = useMemo(() => createSearch(setFound), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
-  const { open, follow } = useMemo(() => createOpen(setOpened), []);
   const openedBox = useRef<HTMLDivElement>(null);
+  // Each answer to an open moves focus to the note (or why it failed), which scrolls it into view:
+  // it renders above the results, so a result clicked far down the list would otherwise seem to do
+  // nothing. Only an open moves focus: a capture into the open note leaves it in the capture box.
+  const { open, follow } = useMemo(
+    () =>
+      createOpen((view) => {
+        flushSync(() => setOpened(view)); // render the panel, so there is something to focus
+        openedBox.current?.focus();
+      }),
+    [],
+  );
   const searchBox = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLUListElement>(null);
 
@@ -44,11 +55,6 @@ export function App() {
       .catch((err: Error) => setError(`Could not load today's note: ${err.message}`));
   }, []);
 
-  // Each answer to an open moves focus to the note (or why it failed), which scrolls it into view:
-  // it renders above the results, so a result clicked far down the list would otherwise seem to do nothing.
-  useEffect(() => {
-    if (opened) openedBox.current?.focus();
-  }, [opened]);
 
   useEffect(() => {
     void fetchResurfaced().then(setOld);

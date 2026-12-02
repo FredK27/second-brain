@@ -71,7 +71,9 @@ test("a capture into a note that does not exist throws and creates nothing", () 
   expect(() => appendCapture(notesDir, "lost?", now, "Gone")).toThrow("No note named “Gone”");
   expect(existsSync(notesDir)).toBe(false);
   writeNote("Ideas.md", "# Ideas\n\n");
-  expect(() => appendCapture(notesDir, "lost?", now, "../Ideas")).toThrow();
+  writeFileSync(join(root, "Outside.md"), "# Outside\n\n"); // beside the notes folder, not in it
+  expect(() => appendCapture(notesDir, "lost?", now, "../Outside")).toThrow();
+  expect(readFileSync(join(root, "Outside.md"), "utf8")).toBe("# Outside\n\n");
   expect(readdirSync(notesDir)).toEqual(["Ideas.md"]);
 });
 
