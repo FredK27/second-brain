@@ -30,6 +30,16 @@ export function App() {
   const [opened, setOpened] = useState<OpenView | null>(null);
   const open = useMemo(() => createOpen(setOpened), []);
   const openedBox = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLUListElement>(null);
+
+  // Closing a note returns focus to the result that opened it, or to the search box when that result
+  // is no longer listed, so the keyboard picks up where the owner left off.
+  const close = (id: string) => {
+    const opener = [...(results.current?.querySelectorAll("button") ?? [])].find((b) => b.textContent === id);
+    (opener ?? searchBox.current)?.focus();
+    setOpened(null);
+  };
 
   useEffect(() => {
     fetch("/api/today")
@@ -78,6 +88,7 @@ export function App() {
       <label style={{ display: "block", marginTop: "1rem" }}>
         Search
         <input
+          ref={searchBox}
           type="search"
           value={query}
           onChange={(e) => {
@@ -98,7 +109,7 @@ export function App() {
               <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", overflowWrap: "anywhere" }}>
                 {opened.note.text}
               </pre>
-              <button type="button" onClick={() => setOpened(null)}>
+              <button type="button" onClick={() => close(opened.note.note)}>
                 Close
               </button>
             </article>
@@ -116,7 +127,7 @@ export function App() {
       )}
       {found?.ok && found.hits.length === 0 && <p>No notes contain “{found.query.trim()}”.</p>}
       {found?.ok && found.hits.length > 0 && (
-        <ul aria-label="Search results" style={{ listStyle: "none", padding: 0 }}>
+        <ul ref={results} aria-label="Search results" style={{ listStyle: "none", padding: 0 }}>
           {found.hits.map((hit) => (
             <li key={hit.note} style={{ marginTop: "0.75rem" }}>
               <button type="button" onClick={() => void open(hit.note)} style={linkButton}>

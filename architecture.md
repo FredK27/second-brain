@@ -17,9 +17,9 @@
 - Browser UI -> HTTP API under `/api` -> markdown files and one SQLite file.
 - `src/server/app.ts`: the API routes under `/api`, plus `/health`.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
-- `src/server/notes.ts` (new in Phase 1): reads, searches and appends markdown note files. The only code that touches the notes folder.
+- `src/server/notes.ts` (new in Phase 1): reads, searches and appends markdown note files, and owns the 7-day "old" rule (`isOld`). The only code that touches the notes folder.
 - `src/server/main.ts`: production entry; reads `PORT` and `DATA_DIR` (default `data/`).
-- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box, and search.
+- `src/web/`: the React UI. `App.tsx` is the home screen: today's daily note with the capture box, search, and the opened-note panel. Clicking a search result opens that note in the panel through `GET /api/notes/:id`, which also records `old_note_opened` when the note is old; Close returns focus to the result. The rules behind each part live in React-free modules beside it (`capture.ts`, `search.ts`, `open.ts`) so `bun test` covers them.
 - `scripts/stats.ts`: the bet's command. `scripts/dev.ts`: the dev servers.
 - Tests are `*.test.ts` (`*.test.tsx` for UI) beside the code.
 

@@ -155,11 +155,24 @@ test("a note that can't be opened shows the error and keeps the results", async 
   expect(container.querySelectorAll("li")).toHaveLength(1);
 });
 
-test("Close hides the opened note", async () => {
+const closeButton = () => [...opened()!.querySelectorAll("button")].find((b) => b.textContent === "Close")!;
+
+test("Close hides the opened note and returns focus to the result that opened it", async () => {
   answerOpen = async () => Response.json(old);
   await searchCat();
   await click(resultButton());
-  const close = [...opened()!.querySelectorAll("button")].find((b) => b.textContent === "Close")!;
-  await click(close);
+  await click(closeButton());
   expect(opened()).toBeNull();
+  expect(document.activeElement).toBe(resultButton());
+});
+
+test("Close returns focus to the search box when the result that opened it is gone", async () => {
+  answerOpen = async () => Response.json(old);
+  await searchCat();
+  await click(resultButton());
+  answerSearch = async () => Response.json([]);
+  await search("zebra");
+  await click(closeButton());
+  expect(opened()).toBeNull();
+  expect(document.activeElement).toBe(searchBox());
 });
