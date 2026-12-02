@@ -82,10 +82,10 @@ test("a capture into an open note appends to its file, records one event, and it
   expect(res.status).toBe(201);
   const saved = (await res.json()) as { note: string; text: string };
   expect(saved.note).toBe("Ideas");
-  expect(saved.text).toMatch(/^# Ideas\n\n- \d\d:\d\d see \[\[Bob\]\]\n$/);
+  const today = localDate(new Date());
+  expect(saved.text).toMatch(new RegExp(`^# Ideas\\n\\n- ${today} \\d\\d:\\d\\d see \\[\\[Bob\\]\\]\\n$`));
   expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe(saved.text);
   expect(readdirSync(notesDir)).toEqual(["Ideas.md"]); // today's note is not touched
-  const today = localDate(new Date());
   expect(db.query("SELECT type, note, day FROM events").all()).toEqual([{ type: "note_captured", note: "Ideas", day: today }]);
 
   await app.request("/api/notes", {

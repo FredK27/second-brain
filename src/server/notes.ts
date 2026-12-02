@@ -37,33 +37,36 @@ export function readToday(notesDir: string, now = new Date()): Note {
 }
 
 /**
- * Appends one capture as `- HH:MM text` to the note `into` names, or, without `into`, to today's
- * daily note, creating that with its heading first if needed. A note `into` names must already
- * exist (found in the folder listing, in any letter case): a capture never creates one, so an error
- * is thrown when there is none. Captures are one line: newlines become spaces. Returns the note
- * written to, or null, saving nothing, when there is no text. Write errors are thrown to the caller.
+ * Appends one capture to the note `into` names, or, without `into`, to today's daily note, creating
+ * that with its heading first if needed. A note `into` names must already exist (found in the folder
+ * listing, in any letter case): a capture never creates one, so an error is thrown when there is
+ * none. The line is `- HH:MM text` in today's daily note and `- YYYY-MM-DD HH:MM text` in any other
+ * note, so the day a thought was captured is never lost. Captures are one line: newlines become
+ * spaces. Returns the note written to, or null, saving nothing, when there is no text. Write errors
+ * are thrown to the caller.
  */
 export function appendCapture(notesDir: string, raw: string, now = new Date(), into?: string): Note | null {
   const text = raw.replace(/\r?\n/g, " ").trim();
   if (!text) return null;
-  const line = `- ${localTime(now)} ${text}\n`;
-  if (into !== undefined) {
+  const today = localDate(now);
+  let note = today;
+  if (into === undefined) {
+    mkdirSync(notesDir, { recursive: true });
+    try {
+      // "wx" fails if the file exists, so creating the note can never overwrite one.
+      writeFileSync(dailyNotePath(notesDir, today), heading(today), { flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+  } else {
     const found = findNote(notesDir, into);
     if (found === null) throw new Error(`No note named “${into}”`);
-    appendFileSync(join(notesDir, `${found}.md`), line);
-    return readNote(notesDir, found);
+    note = found;
   }
-  const date = localDate(now);
-  const path = dailyNotePath(notesDir, date);
-  mkdirSync(notesDir, { recursive: true });
-  try {
-    // "wx" fails if the file exists, so creating the note can never overwrite one.
-    writeFileSync(path, heading(date), { flag: "wx" });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-  }
-  appendFileSync(path, line);
-  return readToday(notesDir, now);
+  const stamp = note === today ? localTime(now) : `${today} ${localTime(now)}`;
+  const path = join(notesDir, `${note}.md`);
+  appendFileSync(path, `- ${stamp} ${text}\n`);
+  return { note, text: readFileSync(path, "utf8") };
 }
 
 /** A note containing the searched word: its id (the file name without `.md`) and its matching lines. */

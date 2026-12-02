@@ -279,7 +279,7 @@ test("with a note open, a capture goes into it and shows there; with none open, 
   answerOpen = async () => Response.json(ideas);
   answerCapture = async (body) => {
     bodies.push(body);
-    return Response.json((body as { note?: string }).note ? { note: "Ideas", text: "# Ideas\n\n- 09:07 hi\n" } : saved, { status: 201 });
+    return Response.json((body as { note?: string }).note ? { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n" } : saved, { status: 201 });
   };
   expect(captureLabel()).toBe("Capture (press n)");
   await click(oldButtons()[0]!);
@@ -288,7 +288,7 @@ test("with a note open, a capture goes into it and shows there; with none open, 
   await type("hi");
   await press("Enter", input());
   expect(bodies).toEqual([{ text: "hi", note: "Ideas" }]);
-  expect(opened()?.querySelector("pre")?.textContent).toBe("- 09:07 hi\n");
+  expect(opened()?.querySelector("pre")?.textContent).toBe("- 2026-11-05 09:07 hi\n");
   expect(backlinks()?.textContent).toBe("Backlinks2026-11-01");
   expect(noteText()).toBe(today.text);
   expect(input().value).toBe("");

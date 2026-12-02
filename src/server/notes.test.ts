@@ -62,9 +62,19 @@ const writeNote = (name: string, text: string) => {
 
 test("a capture into a note appends to that note, found in any letter case, and answers it as spelled on disk", () => {
   writeNote("Ideas.md", "# Ideas\n\n");
-  expect(appendCapture(notesDir, " see [[Bob]] ", now, "ideas")).toEqual({ note: "Ideas", text: "# Ideas\n\n- 09:07 see [[Bob]]\n" });
-  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe("# Ideas\n\n- 09:07 see [[Bob]]\n");
+  const text = "# Ideas\n\n- 2026-11-05 09:07 see [[Bob]]\n";
+  expect(appendCapture(notesDir, " see [[Bob]] ", now, "ideas")).toEqual({ note: "Ideas", text });
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe(text);
   expect(readdirSync(notesDir)).toEqual(["Ideas.md"]); // today's note is not touched
+});
+
+test("a capture into an older daily note carries its date; one into today's daily note does not", () => {
+  writeNote("2026-11-01.md", "# 2026-11-01\n\n");
+  writeNote("2026-11-05.md", "# 2026-11-05\n\n");
+  appendCapture(notesDir, "later", now, "2026-11-01");
+  appendCapture(notesDir, "now", now, "2026-11-05");
+  expect(readFileSync(join(notesDir, "2026-11-01.md"), "utf8")).toBe("# 2026-11-01\n\n- 2026-11-05 09:07 later\n");
+  expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 09:07 now\n");
 });
 
 test("a capture into a note that does not exist throws and creates nothing", () => {

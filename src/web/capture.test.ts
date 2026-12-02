@@ -96,7 +96,7 @@ test("a save without a target replaces today's note, even with another day's on 
   expect(state.note).toEqual(note);
 });
 
-const ideas = { note: "Ideas", text: "# Ideas\n\n- 09:07 hi\n" };
+const ideas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n" };
 const opened = (id: string): OpenView => ({ ok: true, note: { note: id, text: `# ${id}\n\n`, backlinks: ["2026-11-01"] } });
 
 test("a save into the open note posts its id and shows the server's note there, keeping its backlinks", async () => {

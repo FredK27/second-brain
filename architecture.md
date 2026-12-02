@@ -27,7 +27,7 @@
 ## Data
 - **Notes are markdown files**, the source of truth, under `<DATA_DIR>/notes/`.
   - A daily note is `YYYY-MM-DD.md` (local date), starting with `# YYYY-MM-DD`.
-  - Each capture appends one line `- HH:MM <text>` (local time) to the open note, or to today's daily note when none is open. The open note must exist; a capture never creates a titled note.
+  - Each capture appends one line to the open note, or to today's daily note when none is open: `- HH:MM <text>` in today's daily note, and `- YYYY-MM-DD HH:MM <text>` in any other note (local date and time). The open note must exist; a capture never creates a titled note.
   - A titled note (Phase 4) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`.
   - Search reads the note files on every query (no index): a note's id is its file name without `.md`, and a line matches when it contains the word, ignoring case. About 10 ms for 1,000 notes. Anything that lists notes reads the files that exist, never the today-note reader.
   - A link is `[[Title]]` on one line; it names the note whose id is its title under the file-name rule above, ignoring letter case (macOS and Windows treat `Bob Smith.md` and `bob smith.md` as one file, so the app does everywhere). A titled note is created only by following a link to it.
