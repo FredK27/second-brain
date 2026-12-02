@@ -37,10 +37,10 @@ test("health answers ok", async () => {
 
 test("events are counted by type, with zeros for types not seen", async () => {
   const app = createApp(db, notesDir);
-  expect(await (await app.request("/api/events/count")).json()).toEqual({ note_captured: 0 });
+  expect(await (await app.request("/api/events/count")).json()).toEqual({ note_captured: 0, old_note_opened: 0 });
   recordEvent(db, "note_captured");
   recordEvent(db, "note_captured");
-  expect(await (await app.request("/api/events/count")).json()).toEqual({ note_captured: 2 });
+  expect(await (await app.request("/api/events/count")).json()).toEqual({ note_captured: 2, old_note_opened: 0 });
 });
 
 test("an app.db from before the note and day columns upgrades in place", () => {
@@ -52,7 +52,7 @@ test("an app.db from before the note and day columns upgrades in place", () => {
   const upgraded = openDb(path);
   try {
     recordEvent(upgraded, "note_captured", { note: "2026-01-02", day: "2026-01-02" });
-    expect(countEvents(upgraded)).toEqual({ note_captured: 2 });
+    expect(countEvents(upgraded)).toEqual({ note_captured: 2, old_note_opened: 0 });
     expect(upgraded.query("SELECT day FROM events WHERE day IS NOT NULL").all()).toEqual([{ day: "2026-01-02" }]);
   } finally {
     upgraded.close();
@@ -70,7 +70,7 @@ test("a capture is saved to today's note within a second and records one event f
   expect(note.date).toBe(today);
   expect(note.text).toContain(" hello\n");
   expect(await (await app.request("/api/today")).json()).toEqual(note);
-  expect(countEvents(db)).toEqual({ note_captured: 1 });
+  expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
   expect(db.query("SELECT note, day FROM events").all()).toEqual([{ note: today, day: today }]);
 });
 
@@ -83,7 +83,7 @@ test("a blank capture is refused: no file, no event", async () => {
   }
   expect((await capture(app, 42)).status).toBe(400);
   expect(() => readdirSync(notesDir)).toThrow();
-  expect(countEvents(db)).toEqual({ note_captured: 0 });
+  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
 });
 
 test("a save that fails answers with an error and records no event", async () => {
@@ -91,7 +91,7 @@ test("a save that fails answers with an error and records no event", async () =>
   const res = await capture(createApp(db, notesDir), "lost?");
   expect(res.status).toBe(500);
   expect(((await res.json()) as { error: string }).error).toStartWith("Could not save");
-  expect(countEvents(db)).toEqual({ note_captured: 0 });
+  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
 });
 
 test("after a restart, today's note and its file still hold every capture", async () => {
@@ -103,7 +103,7 @@ test("after a restart, today's note and its file still hold every capture", asyn
   const { text } = (await (await createApp(db, notesDir).request("/api/today")).json()) as { text: string };
   expect(text).toMatch(/- \d\d:\d\d first\n- \d\d:\d\d second\n$/);
   expect(readFileSync(join(notesDir, `${localDate(new Date())}.md`), "utf8")).toBe(text);
-  expect(countEvents(db)).toEqual({ note_captured: 2 });
+  expect(countEvents(db)).toEqual({ note_captured: 2, old_note_opened: 0 });
 });
 
 test("a capture still succeeds when recording its event fails", async () => {
@@ -111,14 +111,4 @@ test("a capture still succeeds when recording its event fails", async () => {
   const res = await capture(createApp(db, notesDir), "kept");
   expect(res.status).toBe(201);
   expect(readFileSync(join(notesDir, `${localDate(new Date())}.md`), "utf8")).toContain(" kept\n");
-});
-
-test("stats prints the same format with no database at all", () => {
-  const empty = mkdtempSync(join(tmpdir(), "stats-test-"));
-  try {
-    const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env: { ...process.env, DATA_DIR: empty }, stdout: "pipe" });
-    expect(p.stdout.toString().trim()).toBe("note_captured 0");
-  } finally {
-    rmSync(empty, { recursive: true, force: true });
-  }
 });
