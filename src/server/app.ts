@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
-import { appendCapture, backlinks, ensureTitledNote, isOld, localDate, readNote, readToday, searchNotes } from "./notes";
+import { appendCapture, backlinks, ensureTitledNote, isOld, localDate, readNote, readToday, resurface, searchNotes } from "./notes";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 export function createApp(db: Database, notesDir: string): Hono {
@@ -21,8 +21,18 @@ export function createApp(db: Database, notesDir: string): Hono {
     }
   });
 
+  // The day's old notes for the home screen. Seeing a note is not opening it, so this records nothing.
+  app.get("/api/resurfaced", (c) => {
+    try {
+      return c.json(resurface(notesDir));
+    } catch (err) {
+      console.error("resurfacing failed:", err);
+      return c.json({ error: `Could not load old notes: ${(err as Error).message}` }, 500);
+    }
+  });
+
   // One note, by id, with the ids of the notes that link to it. Every way of opening a note (search,
-  // links, and resurfacing later) goes through here, so opening an old note always counts toward the bet.
+  // resurfacing, links) goes through here, so opening an old note always counts toward the bet.
   app.get("/api/notes/:id", (c) => {
     const id = c.req.param("id");
     let note;

@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type DailyNote, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen } from "./open";
+import { type ResurfaceView, fetchResurfaced, resurfaceMessage } from "./resurface";
 import { type SearchView, createSearch } from "./search";
 
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
 
-// The home screen: today's daily note, the capture box that `n` focuses, search, and the note
-// opened from a search result, a `[[link]]` or a backlink.
+// The home screen: today's daily note, the capture box that `n` focuses, the day's old notes,
+// search, and the note opened from an old note, a search result, a `[[link]]` or a backlink.
 export function App() {
   const [note, setNote] = useState<DailyNote | null>(null);
   const [text, setText] = useState("");
@@ -18,6 +19,7 @@ export function App() {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<SearchView | null>(null);
   const search = useMemo(() => createSearch(setFound), []);
+  const [old, setOld] = useState<ResurfaceView | null>(null);
   const [opened, setOpened] = useState<OpenView | null>(null);
   const { open, follow } = useMemo(() => createOpen(setOpened), []);
   const openedBox = useRef<HTMLDivElement>(null);
@@ -44,6 +46,10 @@ export function App() {
   useEffect(() => {
     if (opened) openedBox.current?.focus();
   }, [opened]);
+
+  useEffect(() => {
+    void fetchResurfaced().then(setOld);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,6 +82,28 @@ export function App() {
           {error}
         </p>
       )}
+      <section aria-label="Old notes" style={{ marginTop: "1rem" }}>
+        <h2>From your notes</h2>
+        {old && !old.ok && (
+          <p role="alert" style={alertStyle}>
+            {old.error}
+          </p>
+        )}
+        {old?.ok && (
+          <>
+            <ul style={{ listStyle: "none", padding: 0 }}>
+              {old.notes.map((id) => (
+                <li key={id} style={{ marginTop: "0.5rem" }}>
+                  <button type="button" onClick={() => void open(id)} style={{ ...linkButton, overflowWrap: "anywhere" }}>
+                    {id}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {resurfaceMessage(old.notes.length) && <p>{resurfaceMessage(old.notes.length)}</p>}
+          </>
+        )}
+      </section>
       <label style={{ display: "block", marginTop: "1rem" }}>
         Search
         <input

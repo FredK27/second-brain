@@ -8,10 +8,12 @@ import {
   createdDate,
   ensureTitledNote,
   isOld,
+  listNotes,
   localDate,
   noteIdForTitle,
   readNote,
   readToday,
+  resurface,
   searchNotes,
 } from "./notes";
 
@@ -203,4 +205,81 @@ test("a daylight saving change never shifts the 7-day rule", () => {
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
+});
+
+/** Creates an empty note file for each id, in the order given. */
+const writeNotes = (dir: string, ids: string[]) => {
+  mkdirSync(dir, { recursive: true });
+  for (const id of ids) writeFileSync(join(dir, `${id}.md`), `# ${id}\n`);
+};
+
+test("listNotes lists the .md files in the notes folder, and nothing for a missing folder", () => {
+  expect(listNotes(notesDir)).toEqual([]);
+  writeNotes(notesDir, ["2026-11-01", "Ideas"]);
+  writeFileSync(join(notesDir, "draft.txt"), "not a note");
+  mkdirSync(join(notesDir, "folder.md"));
+  expect(listNotes(notesDir).sort()).toEqual(["2026-11-01", "Ideas"]);
+});
+
+// `now` is 2026-11-05, so notes dated 2026-10-28 or earlier are old.
+const oldFive = ["2026-10-01", "2026-10-09", "2026-10-15", "2026-10-20", "2026-10-28"];
+
+test("resurface picks exactly 3 notes older than 7 days", () => {
+  writeNotes(notesDir, [...oldFive, "2026-10-29", "2026-11-05", "Ideas"]);
+  const picked = resurface(notesDir, now);
+  expect(picked).toHaveLength(3);
+  expect(new Set(picked).size).toBe(3);
+  for (const id of picked) expect(oldFive).toContain(id);
+});
+
+test("resurface with fewer than 3 old notes picks the ones there are", () => {
+  expect(resurface(notesDir, now)).toEqual([]);
+  writeNotes(notesDir, ["2026-10-01", "2026-10-09", "2026-11-01"]);
+  expect(resurface(notesDir, now).sort()).toEqual(["2026-10-01", "2026-10-09"]);
+});
+
+test("resurface picks the same notes all day, whatever order the files were made in", () => {
+  writeNotes(notesDir, oldFive);
+  const morning = resurface(notesDir, new Date(2026, 10, 5, 8, 0));
+  expect(resurface(notesDir, new Date(2026, 10, 5, 23, 59))).toEqual(morning);
+  const restarted = join(root, "restarted");
+  writeNotes(restarted, [...oldFive].reverse());
+  expect(resurface(restarted, new Date(2026, 10, 5, 12, 0))).toEqual(morning);
+});
+
+/** Asserts that for `days` days from `start`, each day's 3 notes differ, as a set, from the day before's. */
+const expectEachDayDiffers = (start: Date, days: number) => {
+  let before: string[] | null = null;
+  for (let i = 0; i < days; i++) {
+    const picked = resurface(notesDir, new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 9)).sort();
+    expect(picked).toHaveLength(3);
+    if (before) expect(picked).not.toEqual(before);
+    before = picked;
+  }
+};
+
+test("resurface picks the same notes all through a local day outside UTC", () => {
+  // bun test runs in UTC, where the local day and the UTC day agree; in New York they don't after 19:00.
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    writeNotes(notesDir, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"]);
+    expect(resurface(notesDir, new Date(2026, 11, 24, 23, 59))).toEqual(resurface(notesDir, new Date(2026, 11, 24, 8)));
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("with 6 old notes, every day's pick differs from the day before's", () => {
+  writeNotes(notesDir, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"]);
+  expectEachDayDiffers(new Date(2026, 10, 5), 365);
+});
+
+test("a note that became old today never makes today's pick repeat yesterday's", () => {
+  // 2027-05-23 becomes old on 2027-05-31. Yesterday's pick is checked among yesterday's old notes:
+  // checked among today's, it would let today repeat it. Fixed by the dates.
+  writeNotes(notesDir, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2027-05-23"]);
+  expect(resurface(notesDir, new Date(2027, 4, 30, 9))).toEqual(["2026-10-05", "2026-10-01", "2026-10-02"]);
+  expect(resurface(notesDir, new Date(2027, 4, 31, 9))).toEqual(["2026-10-05", "2026-10-01", "2027-05-23"]);
 });
