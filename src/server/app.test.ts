@@ -196,3 +196,23 @@ test("an old note still opens when recording its event fails", async () => {
   expect(res.status).toBe(200);
   expect(((await res.json()) as { text: string }).text).toContain("- 09:00 kept");
 });
+
+test("the home screen's old notes are 3 notes older than 7 days, and seeing them counts nothing", async () => {
+  const app = createApp(db, notesDir);
+  const old = [8, 10, 15, 20].map((daysAgo) => writeDaily(daysAgo, "- 09:00 old thought"));
+  writeDaily(7, "- 09:00 recent");
+  const res = await app.request("/api/resurfaced");
+  expect(res.status).toBe(200);
+  const picked = (await res.json()) as string[];
+  expect(picked).toHaveLength(3);
+  for (const id of picked) expect(old).toContain(id);
+  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+});
+
+test("Phase 3 gate: opening a resurfaced note moves today's old_opened", async () => {
+  const app = createApp(db, notesDir);
+  for (const daysAgo of [8, 10, 15, 20]) writeDaily(daysAgo, "- 09:00 old thought");
+  const [first] = (await (await app.request("/api/resurfaced")).json()) as string[];
+  expect((await app.request(`/api/notes/${first}`)).status).toBe(200);
+  expect(openedToday()).toBe(1);
+});
