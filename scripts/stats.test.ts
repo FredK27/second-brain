@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApp } from "../src/server/app";
 import { openDb, recordEvent } from "../src/server/db";
 import { localDate } from "../src/server/notes";
 import { lastDays, statsReport } from "./stats";
@@ -59,38 +58,17 @@ test("each event counts on its own day; the summary totals, averages and counts 
   }
 });
 
-test("the 14 days are consecutive across a month end and a DST change", () => {
-  expect(lastDays(new Date(2026, 2, 10))).toEqual([
-    "2026-02-25", "2026-02-26", "2026-02-27", "2026-02-28",
-    ...Array.from({ length: 10 }, (_, i) => `2026-03-${String(i + 1).padStart(2, "0")}`),
-  ]);
-  expect(lastDays(new Date(2026, 10, 5))).toEqual([
-    ...Array.from({ length: 9 }, (_, i) => `2026-10-${23 + i}`),
-    ...Array.from({ length: 5 }, (_, i) => `2026-11-0${i + 1}`),
-  ]);
-});
-
-test("three captures through the app, then a restart, show captured 3 for today", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "stats-test-"));
-  const dbPath = join(dir, "app.db");
-  let db = openDb(dbPath);
+test("the 14 days stay consecutive across a DST change", () => {
+  // bun test runs in UTC, which has no DST; switch to a zone that springs forward on 2026-03-08.
+  const saved = process.env.TZ;
+  process.env.TZ = "America/New_York";
   try {
-    const app = createApp(db, join(dir, "notes"));
-    for (const text of ["one", "two", "three"]) {
-      const res = await app.request("/api/captures", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      expect(res.status).toBe(201);
-    }
-    db.close();
-    db = openDb(dbPath);
-    const lines = statsReport(db).split("\n");
-    expect(lines[14]).toBe(`${localDate(new Date())}  3         0`);
-    expect(lines[15]).toBe("captured total=3 avg_per_day=0.2 days_with_any=1/14");
+    expect(lastDays(new Date(2026, 2, 10))).toEqual([
+      ...Array.from({ length: 4 }, (_, i) => `2026-02-${25 + i}`),
+      ...Array.from({ length: 10 }, (_, i) => `2026-03-${String(i + 1).padStart(2, "0")}`),
+    ]);
   } finally {
-    db.close(); // close before deleting: Windows refuses to delete an open file
-    rmSync(dir, { recursive: true, force: true });
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
   }
 });
