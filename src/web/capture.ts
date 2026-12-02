@@ -38,10 +38,28 @@ export async function submitCapture(text: string, fetchFn: typeof fetch = fetch)
   return { ok: true, note: body };
 }
 
+/** The screen state a save updates: React's setters, so text updates see the box as it is now. */
+export type CaptureBox = {
+  setText: (update: (current: string) => string) => void;
+  setNote: (note: DailyNote) => void;
+  setError: (error: string) => void;
+};
+
 /**
- * What the capture box holds once a save answers. A failure keeps the typed text so nothing is
- * lost; a success clears it, unless more was typed while saving.
+ * Returns `save(text)`, the whole capture action. One save runs at a time, so pressing Enter again
+ * before the first answers saves nothing more. A failure keeps the typed text and shows the error;
+ * a success shows the server's note and clears the box, unless more was typed while saving.
  */
-export function textAfterCapture(result: CaptureResult, sent: string, current: string): string {
-  return result.ok && current === sent ? "" : current;
+export function createCapture(box: CaptureBox, fetchFn: typeof fetch = fetch): (text: string) => Promise<void> {
+  let saving = false;
+  return async (text) => {
+    if (saving) return;
+    saving = true;
+    const result = await submitCapture(text, fetchFn);
+    saving = false;
+    if (!result.ok) return box.setError(result.error);
+    box.setNote(result.note); // the server's copy of the note, never one taken before the request
+    box.setText((current) => (current === text ? "" : current));
+    box.setError("");
+  };
 }

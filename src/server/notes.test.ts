@@ -42,7 +42,7 @@ test("a capture is one line: newlines become spaces", () => {
   expect(readToday(notesDir, now).text).toEndWith("- 09:07 a b c\n");
 });
 
-test("today's note reads as empty before any capture, without creating it", () => {
-  expect(readToday(notesDir, now)).toEqual({ date: "2026-11-05", text: "" });
+test("today's note reads as just its heading before any capture, without creating it", () => {
+  expect(readToday(notesDir, now)).toEqual({ date: "2026-11-05", text: "# 2026-11-05\n\n" });
   expect(existsSync(notesDir)).toBe(false);
 });

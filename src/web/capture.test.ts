@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isCaptureKey, submitCapture, textAfterCapture } from "./capture";
+import { type DailyNote, createCapture, isCaptureKey, submitCapture } from "./capture";
 
 const key = (key: string, target: object | null = { tagName: "BODY" }, mods = {}) => ({
   key,
@@ -58,12 +58,54 @@ test("an unreachable server returns an error", async () => {
   expect(!result.ok && result.error).toStartWith("Could not reach the app");
 });
 
-test("a failed save keeps the typed text in the capture box", () => {
-  expect(textAfterCapture({ ok: false, error: "Could not save: disk full" }, "hi", "hi")).toBe("hi");
+// The screen as App.tsx holds it: `text` is what is in the capture box. The fake setters behave
+// like React's, so these tests read the same updates App.tsx applies.
+function screen(typed: string) {
+  const state = { text: typed, note: null as DailyNote | null, error: "" };
+  const box = {
+    setText: (update: (current: string) => string) => (state.text = update(state.text)),
+    setNote: (note: DailyNote) => (state.note = note),
+    setError: (error: string) => (state.error = error),
+  };
+  return { state, box };
+}
+
+const note = { date: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n" };
+const saved = () => Promise.resolve(Response.json(note, { status: 201 }));
+
+test("a failed save keeps the typed text in the capture box and shows the error", async () => {
+  const { state, box } = screen("hi");
+  await createCapture(box, fakeFetch(() => Promise.resolve(Response.json({ error: "Could not save: disk full" }, { status: 500 }))).fn)("hi");
+  expect(state).toEqual({ text: "hi", note: null, error: "Could not save: disk full" });
 });
 
-test("a saved capture clears the box, but keeps anything typed while it was saving", () => {
-  const ok = { ok: true as const, note: { date: "2026-11-05", text: "- 09:07 hi\n" } };
-  expect(textAfterCapture(ok, "hi", "hi")).toBe("");
-  expect(textAfterCapture(ok, "hi", "hi there")).toBe("hi there");
+test("a saved capture shows the server's note and clears the box and the error", async () => {
+  const { state, box } = screen("hi");
+  state.error = "Could not save: disk full";
+  await createCapture(box, fakeFetch(saved).fn)("hi");
+  expect(state).toEqual({ text: "", note, error: "" });
+});
+
+test("a saved capture keeps anything typed while it was saving", async () => {
+  const { state, box } = screen("hi");
+  const save = createCapture(box, fakeFetch(() => {
+    state.text = "hi there";
+    return saved();
+  }).fn);
+  await save("hi");
+  expect(state.text).toBe("hi there");
+});
+
+test("pressing Enter again before the first save answers saves only once", async () => {
+  const { box } = screen("hi");
+  let answer!: (res: Response) => void;
+  const f = fakeFetch(() => new Promise<Response>((resolve) => (answer = resolve)));
+  const save = createCapture(box, f.fn);
+  const first = save("hi");
+  await save("hi");
+  expect(f.calls).toHaveLength(1);
+  answer(Response.json(note, { status: 201 }));
+  await first;
+  void save("next"); // once the save has answered, the next Enter saves again
+  expect(f.calls).toHaveLength(2);
 });

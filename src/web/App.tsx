@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { type DailyNote, isCaptureKey, submitCapture, textAfterCapture } from "./capture";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { type DailyNote, createCapture, isCaptureKey } from "./capture";
 
 // The home screen: today's daily note, and the capture box that `n` focuses.
 export function App() {
@@ -7,6 +7,7 @@ export function App() {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const save = useMemo(() => createCapture({ setText, setNote, setError }), []);
 
   useEffect(() => {
     fetch("/api/today")
@@ -25,18 +26,9 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  async function capture() {
-    const result = await submitCapture(text);
-    setText((current) => textAfterCapture(result, text, current));
-    if (!result.ok) return setError(result.error);
-    setNote(result.note); // the server's copy of the note, never one taken before the request
-    setError("");
-  }
-
   return (
     <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
-      <h1>{note?.date ?? "Today"}</h1>
-      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{note?.text || "Nothing captured today yet."}</pre>
+      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{note?.text}</pre>
       <label style={{ display: "block" }}>
         Capture <small>(press n)</small>
         <input
@@ -44,14 +36,14 @@ export function App() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void capture();
+            if (e.key === "Enter") void save(text);
             if (e.key === "Escape") e.currentTarget.blur();
           }}
           style={{ display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" }}
         />
       </label>
       {error && (
-        <p role="alert" style={{ color: "crimson" }}>
+        <p role="alert" style={{ color: "crimson", overflowWrap: "anywhere" }}>
           {error}
         </p>
       )}

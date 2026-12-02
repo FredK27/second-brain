@@ -20,13 +20,18 @@ function dailyNotePath(notesDir: string, date: string): string {
   return join(notesDir, `${date}.md`);
 }
 
+/** The line every daily note starts with. */
+function heading(date: string): string {
+  return `# ${date}\n\n`;
+}
+
 export type DailyNote = { date: string; text: string };
 
-/** Today's daily note, or empty text when nothing has been captured today. Never creates the file. */
+/** Today's daily note; before the first capture, just its heading. Never creates the file. */
 export function readToday(notesDir: string, now = new Date()): DailyNote {
   const date = localDate(now);
   const path = dailyNotePath(notesDir, date);
-  return { date, text: existsSync(path) ? readFileSync(path, "utf8") : "" };
+  return { date, text: existsSync(path) ? readFileSync(path, "utf8") : heading(date) };
 }
 
 /**
@@ -42,7 +47,7 @@ export function appendCapture(notesDir: string, raw: string, now = new Date()): 
   mkdirSync(notesDir, { recursive: true });
   try {
     // "wx" fails if the file exists, so creating the note can never overwrite one.
-    writeFileSync(path, `# ${date}\n\n`, { flag: "wx" });
+    writeFileSync(path, heading(date), { flag: "wx" });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
   }
