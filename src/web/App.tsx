@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type DailyNote, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
-import { type OpenView, createOpen } from "./open";
+import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, fetchResurfaced, resurfaceMessage } from "./resurface";
 import { type SearchView, createSearch } from "./search";
 
@@ -125,7 +125,7 @@ export function App() {
           {opened.ok ? (
             <article aria-label="Opened note">
               <h2 style={{ overflowWrap: "anywhere" }}>{opened.note.note}</h2>
-              <NoteText text={opened.note.text} onLink={(title) => void follow(title)} />
+              <NoteText text={withoutHeading(opened.note.text)} onLink={(title) => void follow(title)} />
               <section aria-label="Backlinks" style={{ overflowWrap: "anywhere" }}>
                 <h3>Backlinks</h3>
                 {opened.note.backlinks.length ? (

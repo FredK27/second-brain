@@ -64,3 +64,11 @@ export function createOpen(show: (view: OpenView) => void, fetchFn: typeof fetch
   };
   return { open, follow };
 }
+
+/**
+ * A note's text without its leading `# heading` line (and the blank lines after it): the panel shows
+ * the note's name as its title, so the heading would otherwise appear twice.
+ */
+export function withoutHeading(text: string): string {
+  return text.replace(/^# [^\n]*\n+/, "");
+}

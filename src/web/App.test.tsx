@@ -138,7 +138,7 @@ async function searchCat() {
   await search("cat");
 }
 
-test("clicking a search result opens that note and shows its text", async () => {
+test("clicking a search result opens that note and shows its text under its heading, once", async () => {
   const urls: string[] = [];
   answerOpen = async (url) => {
     urls.push(url);
@@ -148,7 +148,8 @@ test("clicking a search result opens that note and shows its text", async () => 
   expect(resultButton().textContent).toBe("2026-11-04");
   await click(resultButton());
   expect(urls).toEqual(["/api/notes/2026-11-04"]);
-  expect(opened()?.querySelector("pre")?.textContent).toBe(old.text);
+  expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-04");
+  expect(opened()?.querySelector("pre")?.textContent).toBe("- 09:30 cat nap\n");
   expect(opened()?.parentElement).toBe(document.activeElement as HTMLElement); // focus moves to the note, scrolling it into view
   expect(noteText()).toBe(today.text); // today's note is still the first on screen
 });
@@ -225,7 +226,7 @@ test("clicking an old note opens it through the same open as search, which the s
   };
   await click(oldButtons()[1]!);
   expect(urls).toEqual(["/api/notes/2026-10-09"]);
-  expect(opened()?.querySelector("pre")?.textContent).toBe("# 2026-10-09\n\n- 08:00 old idea\n");
+  expect(opened()?.querySelector("pre")?.textContent).toBe("- 08:00 old idea\n");
 });
 
 const linked = { date: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 read [[Some Title]]\n" };
