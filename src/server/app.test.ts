@@ -240,6 +240,29 @@ test("opening a note 7 days old or newer counts nothing", async () => {
   expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
 });
 
+/** Writes the titled note `title` with a Created line `daysAgo` local days before today (none when null). */
+const writeTitled = (title: string, daysAgo: number | null) => {
+  const now = new Date();
+  const created = daysAgo === null ? "" : `Created ${localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo))}\n\n`;
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, `${title}.md`), `# ${title}\n\n${created}- 2026-01-01 09:00 a thought\n`);
+  return encodeURIComponent(title);
+};
+
+test("opening a titled note created more than 7 days ago counts once that day; a newer or undated one never", async () => {
+  const app = createApp(db, notesDir);
+  for (const id of [writeTitled("Recent", 7), writeTitled("Undated", null)]) {
+    expect((await app.request(`/api/notes/${id}`)).status).toBe(200);
+  }
+  expect(openedToday()).toBe(0);
+  const id = writeTitled("Plans", 8);
+  expect((await app.request(`/api/notes/${id}`)).status).toBe(200);
+  expect(openedToday()).toBe(1);
+  expect((await app.request(`/api/notes/${id}`)).status).toBe(200);
+  expect(openedToday()).toBe(1);
+  expect(db.query("SELECT note FROM events").all()).toEqual([{ note: "Plans" }]);
+});
+
 test("an unknown note, or a name outside the notes folder, is 404 and counts nothing", async () => {
   const app = createApp(db, notesDir);
   writeDaily(8, "- 09:00 old thought");
@@ -302,12 +325,10 @@ test("a captured link opens its note, which lists today's note under its backlin
   const app = createApp(db, notesDir);
   expect((await capture(app, "read [[Some Title]]")).status).toBe(201);
   expect(await (await follow(app, { title: "Some Title" })).json()).toEqual({ note: "Some Title" });
-  expect(readFileSync(join(notesDir, "Some Title.md"), "utf8")).toBe("# Some Title\n\n");
+  const text = `# Some Title\n\nCreated ${localDate(new Date())}\n\n`;
+  expect(readFileSync(join(notesDir, "Some Title.md"), "utf8")).toBe(text);
   const res = await app.request("/api/notes/Some%20Title");
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({
-    note: "Some Title",
-    text: "# Some Title\n\n",
-    backlinks: [localDate(new Date())],
-  });
+  expect(await res.json()).toEqual({ note: "Some Title", text, backlinks: [localDate(new Date())] });
+  expect(openedToday()).toBe(0); // created today, so not old
 });

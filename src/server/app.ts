@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
-import { appendCapture, backlinks, ensureTitledNote, isOld, localDate, readNote, readToday, resurface, searchNotes } from "./notes";
+import { appendCapture, backlinks, ensureTitledNote, isOld, localDate, type Note, readNote, readToday, resurface, searchNotes } from "./notes";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 export function createApp(db: Database, notesDir: string): Hono {
@@ -35,7 +35,7 @@ export function createApp(db: Database, notesDir: string): Hono {
   // resurfacing, links) goes through here, so opening an old note always counts toward the bet.
   app.get("/api/notes/:id", (c) => {
     const id = c.req.param("id");
-    let note;
+    let note: (Note & { backlinks: string[] }) | null;
     try {
       const read = readNote(notesDir, id);
       note = read && { ...read, backlinks: backlinks(notesDir, read.note) };
@@ -47,7 +47,7 @@ export function createApp(db: Database, notesDir: string): Hono {
 
     // The note is read. A failed event is logged, not reported, so the owner still sees the note.
     const now = new Date();
-    if (isOld(note.note, now)) {
+    if (isOld(note, now)) {
       try {
         recordEvent(db, "old_note_opened", { note: note.note, day: localDate(now) });
       } catch (err) {
