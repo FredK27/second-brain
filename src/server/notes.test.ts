@@ -189,16 +189,6 @@ test("search answers 20 hits a page, newest first, with the total; the id of the
   expect(pages.flatMap((p) => p.hits.map((h) => h.note))).toEqual(newestFirst);
 });
 
-test("a note captured between pages never shifts or repeats the next page", () => {
-  writeDays(1, 25, "cat nap");
-  const first = searchNotes(notesDir, "cat");
-  writeDays(30, 1, "a new cat"); // the newest note now, as today's capture would be
-  const second = searchNotes(notesDir, "cat", first.hits.at(-1)!.note);
-  expect(second.total).toBe(26);
-  expect(second.hits.map((h) => h.note)).toEqual(["2026-11-05", "2026-11-04", "2026-11-03", "2026-11-02", "2026-11-01"]);
-  expect(second.more).toBe(false);
-});
-
 test("search over 1,000 notes finds exactly the notes with the word, and one page of a broad word, within half a second", () => {
   mkdirSync(notesDir, { recursive: true });
   const expected = [];

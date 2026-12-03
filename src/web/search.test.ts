@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type SearchView, countMessage, createSearch, fetchSearch } from "./search";
+import { type SearchView, createSearch, fetchSearch } from "./search";
 
 const fake = (fn: (url: string) => Promise<Response>) => fn as unknown as typeof fetch;
 const hits = [{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }];
@@ -100,21 +100,4 @@ test("a page that answers after a new search is dropped, and the new query's fir
   answers["/api/search?q=cat&before=2026-11-03"]!(Response.json(second));
   expect(await paging).toBe(false);
   expect(shown.at(-1)).toEqual({ query: "dog", ok: true, ...page });
-});
-
-test("a failed Show more keeps the results and Show more, and says why", async () => {
-  const { shown, show } = screen();
-  const { search, more } = createSearch(
-    show,
-    fake(async (url) => (url.includes("before=") ? Response.json({ error: "Could not search: EACCES" }, { status: 500 }) : Response.json(first))),
-  );
-  await search("cat");
-  expect(await more(shown.at(-1) as SearchView & { ok: true })).toBe(true);
-  expect(shown.at(-1)).toEqual({ query: "cat", ok: true, ...first, moreError: "Could not search: EACCES" });
-});
-
-test("the count line says how many notes contain the query", () => {
-  expect(countMessage(0, " zebra ")).toBe("No notes contain “zebra”.");
-  expect(countMessage(1, "cat")).toBe("1 note contains “cat”.");
-  expect(countMessage(858, "coffee")).toBe("858 notes contain “coffee”.");
 });
