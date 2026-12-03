@@ -1,7 +1,9 @@
 // Opening a note, and following a `[[link]]` to one, kept free of React so `bun test` covers it.
 
+import type { NoteFile } from "./capture";
+
 /** One note as the server answers it: its id, its text, and the ids of the notes that link to it. */
-export type Note = { note: string; text: string; backlinks: string[] };
+export type Note = NoteFile & { backlinks: string[] };
 
 /** What the screen shows for an opened note: the note, or why it could not be opened. */
 export type OpenView = { ok: true; note: Note } | { ok: false; error: string };

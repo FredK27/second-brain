@@ -33,7 +33,7 @@ afterEach(() => {
 
 test("the first capture creates today's note, named and stamped with the local date and time", () => {
   expect(appendCapture(notesDir, "  first thought ", now)).toEqual({
-    date: "2026-11-05",
+    note: "2026-11-05",
     text: "# 2026-11-05\n\n- 09:07 first thought\n",
   });
   expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 09:07 first thought\n");
@@ -55,15 +55,70 @@ test("a capture is one line: newlines become spaces", () => {
   expect(readToday(notesDir, now).text).toEndWith("- 09:07 a b c\n");
 });
 
-test("today's note reads as just its heading before any capture, without creating it", () => {
-  expect(readToday(notesDir, now)).toEqual({ date: "2026-11-05", text: "# 2026-11-05\n\n" });
-  expect(existsSync(notesDir)).toBe(false);
-});
-
 const writeNote = (name: string, text: string) => {
   mkdirSync(notesDir, { recursive: true });
   writeFileSync(join(notesDir, name), text);
 };
+
+test("a capture into a note appends to that note, found in any letter case, and answers it as spelled on disk", () => {
+  writeNote("Ideas.md", "# Ideas\n\n");
+  const text = "# Ideas\n\n- 2026-11-05 09:07 see [[Bob]]\n";
+  expect(appendCapture(notesDir, " see [[Bob]] ", now, "ideas")).toEqual({ note: "Ideas", text });
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe(text);
+  expect(readdirSync(notesDir)).toEqual(["Ideas.md"]); // today's note is not touched
+});
+
+test("a capture into an older daily note carries its local date; one into today's daily note does not", () => {
+  // bun test runs in UTC, so set a zone where 23:30 local is already the next day in UTC; build the
+  // date after setting it.
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  process.env.TZ = "America/New_York";
+  try {
+    const late = new Date(2026, 10, 5, 23, 30);
+    writeNote("2026-11-01.md", "# 2026-11-01\n\n");
+    writeNote("2026-11-05.md", "# 2026-11-05\n\n");
+    appendCapture(notesDir, "later", late, "2026-11-01");
+    appendCapture(notesDir, "now", late, "2026-11-05");
+    expect(readFileSync(join(notesDir, "2026-11-01.md"), "utf8")).toBe("# 2026-11-01\n\n- 2026-11-05 23:30 later\n");
+    expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 23:30 now\n");
+  } finally {
+    process.env.TZ = zone;
+  }
+});
+
+test("a capture into a note that doesn't end with a newline starts on its own line, keeping the text", () => {
+  writeNote("Ideas.md", "# Ideas\n\n- typed by hand");
+  expect(appendCapture(notesDir, "next", now, "Ideas")?.text).toBe("# Ideas\n\n- typed by hand\n- 2026-11-05 09:07 next\n");
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe("# Ideas\n\n- typed by hand\n- 2026-11-05 09:07 next\n");
+});
+
+test("a note that links to itself is not its own backlink", () => {
+  writeNote("Ideas.md", "# Ideas\n\n- see [[ideas]]\n");
+  writeNote("Other.md", "# Other\n\n- see [[Ideas]]\n");
+  expect(backlinks(notesDir, "Ideas")).toEqual(["Other"]);
+});
+
+test("a capture into a note that does not exist throws and creates nothing", () => {
+  expect(() => appendCapture(notesDir, "lost?", now, "Gone")).toThrow("No note named “Gone”");
+  expect(existsSync(notesDir)).toBe(false);
+  writeNote("Ideas.md", "# Ideas\n\n");
+  writeFileSync(join(root, "Outside.md"), "# Outside\n\n"); // beside the notes folder, not in it
+  expect(() => appendCapture(notesDir, "lost?", now, "../Outside")).toThrow();
+  expect(readFileSync(join(root, "Outside.md"), "utf8")).toBe("# Outside\n\n");
+  expect(readdirSync(notesDir)).toEqual(["Ideas.md"]);
+});
+
+test("a blank capture into a note saves nothing", () => {
+  writeNote("Ideas.md", "# Ideas\n\n");
+  expect(appendCapture(notesDir, " \n ", now, "Ideas")).toBeNull();
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe("# Ideas\n\n");
+});
+
+test("today's note reads as just its heading before any capture, without creating it", () => {
+  expect(readToday(notesDir, now)).toEqual({ note: "2026-11-05", text: "# 2026-11-05\n\n" });
+  expect(existsSync(notesDir)).toBe(false);
+});
 
 test("search finds every note containing the word, with its matching lines, ignoring case, newest first", () => {
   writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 fed the Cat\n- 08:05 coffee\n");
@@ -196,14 +251,14 @@ test("a note is old when it was created more than 7 days before the day it is op
 
 test("a daylight saving change never shifts the 7-day rule", () => {
   // bun test runs in UTC, which has no DST, so use a zone that has one; build the dates after setting it.
-  const zone = process.env.TZ;
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
     expect(isOld("2026-03-02", new Date(2026, 2, 10, 0, 30))).toBe(true); // 8 days across spring forward
     expect(isOld("2026-10-27", new Date(2026, 10, 3, 23, 30))).toBe(false); // 7 days across fall back
   } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
+    process.env.TZ = zone;
   }
 });
 
@@ -260,14 +315,14 @@ const expectEachDayDiffers = (start: Date, days: number) => {
 
 test("resurface picks the same notes all through a local day outside UTC", () => {
   // bun test runs in UTC, where the local day and the UTC day agree; in New York they don't after 19:00.
-  const zone = process.env.TZ;
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
     writeNotes(notesDir, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"]);
     expect(resurface(notesDir, new Date(2026, 11, 24, 23, 59))).toEqual(resurface(notesDir, new Date(2026, 11, 24, 8)));
   } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
+    process.env.TZ = zone;
   }
 });
 

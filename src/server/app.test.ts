@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -22,11 +22,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const capture = (app: ReturnType<typeof createApp>, text: unknown) =>
+const capture = (app: ReturnType<typeof createApp>, text: unknown, note?: unknown) =>
   app.request("/api/captures", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, note }),
   });
 
 test("health answers ok", async () => {
@@ -66,12 +66,75 @@ test("a capture is saved to today's note within a second and records one event f
   expect(performance.now() - started).toBeLessThan(1000);
   expect(res.status).toBe(201);
   const today = localDate(new Date());
-  const note = (await res.json()) as { date: string; text: string };
-  expect(note.date).toBe(today);
+  const { backlinks, ...note } = (await res.json()) as { note: string; text: string; backlinks: string[] };
+  expect(note.note).toBe(today);
   expect(note.text).toContain(" hello\n");
+  expect(backlinks).toEqual([]);
   expect(await (await app.request("/api/today")).json()).toEqual(note);
   expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
   expect(db.query("SELECT note, day FROM events").all()).toEqual([{ note: today, day: today }]);
+});
+
+test("a capture into an open note appends to its file, records one event, and its link shows in the target's backlinks", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, "Ideas.md"), "# Ideas\n\n");
+  const app = createApp(db, notesDir);
+  const res = await capture(app, "see [[Bob]]", "ideas");
+  expect(res.status).toBe(201);
+  const saved = (await res.json()) as { note: string; text: string; backlinks: string[] };
+  expect(saved.note).toBe("Ideas");
+  expect(saved.backlinks).toEqual([]);
+  const today = localDate(new Date());
+  expect(saved.text).toMatch(new RegExp(`^# Ideas\\n\\n- ${today} \\d\\d:\\d\\d see \\[\\[Bob\\]\\]\\n$`));
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe(saved.text);
+  expect(readdirSync(notesDir)).toEqual(["Ideas.md"]); // today's note is not touched
+  expect(db.query("SELECT type, note, day FROM events").all()).toEqual([{ type: "note_captured", note: "Ideas", day: today }]);
+
+  await app.request("/api/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Bob" }),
+  });
+  const bob = (await (await app.request("/api/notes/Bob")).json()) as { backlinks: string[] };
+  expect(bob.backlinks).toContain("Ideas");
+});
+
+test("a capture answers the note's backlinks as they are on disk, never the note itself", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, "Ideas.md"), "# Ideas\n\n");
+  writeFileSync(join(notesDir, "Other.md"), "# Other\n\n- see [[Ideas]]\n");
+  const res = await capture(createApp(db, notesDir), "see [[Ideas]]", "Ideas");
+  expect(((await res.json()) as { backlinks: string[] }).backlinks).toEqual(["Other"]);
+});
+
+// chmod can't make a file unreadable on Windows, so this runs where it can.
+test.skipIf(process.platform === "win32")("a capture whose backlinks can't be read is still saved once and answered as saved", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  const locked = join(notesDir, "Locked.md");
+  writeFileSync(locked, "# Locked\n\n");
+  chmodSync(locked, 0o000);
+  try {
+    const res = await capture(createApp(db, notesDir), "hi");
+    expect(res.status).toBe(201);
+    const saved = (await res.json()) as { text: string; backlinks?: string[] };
+    expect(saved.backlinks).toBeUndefined();
+    const today = readFileSync(join(notesDir, `${localDate(new Date())}.md`), "utf8");
+    expect(today).toBe(saved.text);
+    expect(today.match(/ hi\n/g)).toHaveLength(1);
+    expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
+  } finally {
+    chmodSync(locked, 0o644);
+  }
+});
+
+test("a capture into a note that does not exist fails: no file, no event", async () => {
+  const app = createApp(db, notesDir);
+  const res = await capture(app, "lost?", "Gone");
+  expect(res.status).toBe(500);
+  expect(((await res.json()) as { error: string }).error).toStartWith("Could not save");
+  expect(() => readdirSync(notesDir)).toThrow();
+  expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+  expect((await capture(app, "hi", 42)).status).toBe(400);
 });
 
 test("a blank capture is refused: no file, no event", async () => {

@@ -16,7 +16,7 @@ A developer who reads and learns a lot forgets most of it. Ideas and links end u
 
 ## Why build it, and why now
 
-Today's tools fail at both ends: capture is scattered, and nothing comes back unless the owner goes looking. Fred's Second Brain wins on three points: capture is one key away, nothing needs organizing (every thought lands in today's daily note), and old notes come back to the owner each day instead of waiting to be searched for. Now: the owner is learning a new field (AI engineering) and losing what they learn every week, and a factory can build this in about a day, so trying it costs little.
+Today's tools fail at both ends: capture is scattered, and nothing comes back unless the owner goes looking. Fred's Second Brain wins on three points: capture is one key away, nothing needs organizing (every thought lands in today's daily note, or in the note the owner has open), and old notes come back to the owner each day instead of waiting to be searched for. Now: the owner is learning a new field (AI engineering) and losing what they learn every week, and a factory can build this in about a day, so trying it costs little.
 
 ## Users and the job
 
@@ -35,7 +35,7 @@ Today's tools fail at both ends: capture is scattered, and nothing comes back un
 
 ## Outcome
 
-- One key, from anywhere in the app, opens capture; Enter saves the thought into today's daily note.
+- One key, from anywhere in the app, opens capture; Enter saves the thought into the open note, or into today's daily note when none is open. In today's daily note a line is `- HH:MM text`; in any other note it is `- YYYY-MM-DD HH:MM text`.
 - Every note is a plain markdown file on disk that opens in any editor.
 - Typing a word finds every note that contains it.
 - Each day the app shows a few old notes the owner would otherwise never see again.

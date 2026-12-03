@@ -29,34 +29,48 @@ function heading(date: string): string {
   return `# ${date}\n\n`;
 }
 
-export type DailyNote = { date: string; text: string };
-
 /** Today's daily note; before the first capture, just its heading. Never creates the file. */
-export function readToday(notesDir: string, now = new Date()): DailyNote {
+export function readToday(notesDir: string, now = new Date()): Note {
   const date = localDate(now);
   const path = dailyNotePath(notesDir, date);
-  return { date, text: existsSync(path) ? readFileSync(path, "utf8") : heading(date) };
+  return { note: date, text: existsSync(path) ? readFileSync(path, "utf8") : heading(date) };
 }
 
 /**
- * Appends one capture to today's daily note as `- HH:MM text`, creating the note with its heading
- * first if needed. Captures are one line: newlines become spaces. Returns null, saving nothing,
- * when there is no text. Write errors are thrown to the caller.
+ * Appends one capture to the note `into` names, or, without `into`, to today's daily note, creating
+ * that with its heading first if needed. A note `into` names must already exist (found in the folder
+ * listing, in any letter case): a capture never creates one, so an error is thrown when there is
+ * none. The line is `- HH:MM text` in today's daily note and `- YYYY-MM-DD HH:MM text` in any other
+ * note, so the day a thought was captured is never lost. A note whose text doesn't end with a
+ * newline (after a hand edit, say) gets one before the line, so the capture never joins its last
+ * line; the existing text is never changed. Captures are one line: newlines become spaces.
+ * Returns the note written to, or null, saving nothing, when there is no text. Write errors are
+ * thrown to the caller.
  */
-export function appendCapture(notesDir: string, raw: string, now = new Date()): DailyNote | null {
+export function appendCapture(notesDir: string, raw: string, now = new Date(), into?: string): Note | null {
   const text = raw.replace(/\r?\n/g, " ").trim();
   if (!text) return null;
-  const date = localDate(now);
-  const path = dailyNotePath(notesDir, date);
-  mkdirSync(notesDir, { recursive: true });
-  try {
-    // "wx" fails if the file exists, so creating the note can never overwrite one.
-    writeFileSync(path, heading(date), { flag: "wx" });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  const today = localDate(now);
+  let note = today;
+  if (into === undefined) {
+    mkdirSync(notesDir, { recursive: true });
+    try {
+      // "wx" fails if the file exists, so creating the note can never overwrite one.
+      writeFileSync(dailyNotePath(notesDir, today), heading(today), { flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+  } else {
+    const found = findNote(notesDir, into);
+    if (found === null) throw new Error(`No note named “${into}”`);
+    note = found;
   }
-  appendFileSync(path, `- ${localTime(now)} ${text}\n`);
-  return readToday(notesDir, now);
+  const stamp = note === today ? localTime(now) : `${today} ${localTime(now)}`;
+  const path = join(notesDir, `${note}.md`);
+  const before = readFileSync(path, "utf8");
+  const added = `${before === "" || before.endsWith("\n") ? "" : "\n"}- ${stamp} ${text}\n`;
+  appendFileSync(path, added);
+  return { note, text: before + added };
 }
 
 /** A note containing the searched word: its id (the file name without `.md`) and its matching lines. */
@@ -118,14 +132,15 @@ export function searchNotes(notesDir: string, query: string): SearchHit[] {
 }
 
 /**
- * The ids of every note that links to note `id` with `[[...]]`, newest first. A link names a note
- * by its title, ignoring case, so `[[a/B]]` links to the note `a-b`. Read errors are thrown to the caller.
+ * The ids of every other note that links to note `id` with `[[...]]`, newest first: a note linking to
+ * itself is not its own backlink. A link names a note by its title, ignoring case, so `[[a/B]]` links
+ * to the note `a-b`. Read errors are thrown to the caller.
  */
 export function backlinks(notesDir: string, id: string): string[] {
   const linking: Note[] = [];
   for (const note of eachNote(notesDir)) {
     const named = (title: string) => sameNote(noteIdForTitle(title) ?? "", id);
-    if (linkTitles(note.text).some(named)) linking.push(note);
+    if (!sameNote(note.note, id) && linkTitles(note.text).some(named)) linking.push(note);
   }
   return linking.sort(byNewest).map((n) => n.note);
 }
