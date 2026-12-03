@@ -178,7 +178,7 @@ export function App() {
           {found.error}
         </p>
       )}
-      {found?.ok && found.hits.length === 0 && <p>No notes contain “{found.query.trim()}”.</p>}
+      {found?.ok && found.hits.length === 0 && <p style={{ overflowWrap: "anywhere" }}>No notes contain “{found.query.trim()}”.</p>}
       {found?.ok && found.hits.length > 0 && (
         <ul ref={results} aria-label="Search results" style={{ listStyle: "none", padding: 0 }}>
           {found.hits.map((hit) => (
