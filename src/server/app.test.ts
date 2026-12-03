@@ -161,6 +161,10 @@ test.skipIf(!chmodWorks)("one note file that can't be read leaves search, openin
     const opened = await app.request("/api/notes/Locked");
     expect(opened.status).toBe(500);
     expect(await opened.json()).toEqual({ error: "Could not open “Locked”: it could not be read." });
+    // Capturing into it is a failure, not a missing note: 500, naming only the note.
+    const into = await capture(app, "more", "Locked");
+    expect(into.status).toBe(500);
+    expect(await into.json()).toEqual({ error: "Could not save: “Locked” could not be read" });
     // The home screen's old notes skip it too, naming the note and never a path; the log has the file.
     logged.mockClear();
     const old = await app.request("/api/resurfaced");
@@ -281,11 +285,18 @@ test("a note that can't be created fails without a path, logging the error", asy
   expect(readFileSync(notesDir, "utf8")).toBe("not a folder");
 });
 
-test("a capture into a note that does not exist fails: no file, no event", async () => {
+test("a capture into a note that does not exist answers 404 naming it: no file, no event, no error logged", async () => {
   const app = createApp(db, notesDir);
-  const res = await capture(app, "lost?", "Gone");
-  expect(res.status).toBe(500);
-  expect(((await res.json()) as { error: string }).error).toStartWith("Could not save");
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  let res;
+  try {
+    res = await capture(app, "lost?", "Gone");
+    expect(logged).not.toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
+  }
+  expect(res.status).toBe(404);
+  expect(await res.json()).toEqual({ error: "Could not save: No note named “Gone”" });
   expect(() => readdirSync(notesDir)).toThrow();
   expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
   expect((await capture(app, "hi", 42)).status).toBe(400);

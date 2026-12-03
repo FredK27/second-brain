@@ -14,6 +14,9 @@ import { linkTitles } from "../links";
  */
 export class NoteError extends Error {}
 
+/** A NoteError saying the note named does not exist: the caller's mistake, not a failure. */
+export class MissingNoteError extends NoteError {}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The local date as YYYY-MM-DD. Not toISOString(): that is UTC, and a day is the owner's day. */
@@ -51,7 +54,7 @@ export function readToday(notesDir: string, now = new Date()): Note & { unreadab
  * Appends one capture to the note `into` names, or, without `into`, to today's daily note, creating
  * that with its heading first if needed. A note `into` names must already exist (found in the folder
  * listing, in any letter case): a capture never creates one, so an error is thrown when there is
- * none (a NoteError). The line is `- HH:MM text` in today's daily note and `- YYYY-MM-DD HH:MM
+ * none (a MissingNoteError). The line is `- HH:MM text` in today's daily note and `- YYYY-MM-DD HH:MM
  * text` in any other note, so the day a thought was captured is never lost. A note whose text doesn't end with a
  * newline (after a hand edit, say) gets one before the line, so the capture never joins its last
  * line; the existing text is never changed. Captures are one line: newlines become spaces.
@@ -74,7 +77,7 @@ export function appendCapture(notesDir: string, raw: string, now = new Date(), i
     }
   } else {
     const found = findNote(notesDir, into);
-    if (found === null) throw new NoteError(`No note named “${into}”`);
+    if (found === null) throw new MissingNoteError(`No note named “${into}”`);
     note = found;
   }
   const stamp = note === today ? localTime(now) : `${today} ${localTime(now)}`;
