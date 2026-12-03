@@ -5,9 +5,9 @@ export type SearchHit = { note: string; lines: string[] };
 
 /**
  * One page of a search, as the server's SearchPage: hits newest first, the total, whether more follow,
- * and the notes the server could not read.
+ * the cursor that asks for the next page (null on the last), and the notes the server could not read.
  */
-export type SearchPage = { total: number; hits: SearchHit[]; more: boolean; unreadable: string[] };
+export type SearchPage = { total: number; hits: SearchHit[]; more: boolean; next: string | null; unreadable: string[] };
 
 /** What to tell the owner about notes the server skipped because it could not read them, or null for none. */
 export function unreadableMessage(ids: string[]): string | null {
@@ -25,7 +25,7 @@ export type SearchView = { query: string } & (
 
 type Answer = ({ ok: true } & SearchPage) | { ok: false; error: string };
 
-/** Asks the server for one page of the notes containing `query`: the first, or the one after the note `before`. */
+/** Asks the server for one page of the notes containing `query`: the first, or the one after the cursor `before`. */
 export async function fetchSearch(query: string, before?: string, fetchFn: typeof fetch = fetch): Promise<Answer> {
   const url = `/api/search?q=${encodeURIComponent(query)}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`;
   let res: Response;
@@ -39,7 +39,8 @@ export async function fetchSearch(query: string, before?: string, fetchFn: typeo
     return { ok: false, error: body?.error ?? `Could not search: ${res.status} ${res.statusText}` };
   }
   const unreadable = Array.isArray(body.unreadable) ? body.unreadable : [];
-  return { ok: true, total: body.total, hits: body.hits, more: body.more, unreadable };
+  const next = typeof body.next === "string" ? body.next : null;
+  return { ok: true, total: body.total, hits: body.hits, more: body.more, next, unreadable };
 }
 
 type Show = (update: SearchView | null | ((prev: SearchView | null) => SearchView | null)) => void;
@@ -61,12 +62,12 @@ export function createSearch(show: Show, fetchFn: typeof fetch = fetch) {
   };
   const more = async (view: SearchView & { ok: true }): Promise<boolean> => {
     const request = ++latest;
-    const answer = await fetchSearch(view.query, view.hits.at(-1)?.note, fetchFn);
+    const answer = await fetchSearch(view.query, view.next ?? undefined, fetchFn);
     if (request !== latest) return false;
     show((prev) => {
       if (!prev?.ok) return prev; // the guard above already dropped an answer for an earlier query
       if (!answer.ok) return { ...prev, moreError: answer.error };
-      return { ...prev, hits: [...prev.hits, ...answer.hits], total: answer.total, more: answer.more, unreadable: answer.unreadable, moreError: undefined };
+      return { ...prev, hits: [...prev.hits, ...answer.hits], total: answer.total, more: answer.more, next: answer.next, unreadable: answer.unreadable, moreError: undefined };
     });
     return true;
   };

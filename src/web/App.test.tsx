@@ -115,9 +115,12 @@ async function search(text: string) {
 
 const results = () => container.querySelector("ul[aria-label='Search results']");
 type Hit = { note: string; lines: string[] };
-/** The server's answer to a search: one page of hits, the total, whether more follow, and the notes it could not read. */
+/**
+ * The server's answer to a search: one page of hits, the total, whether more follow, the cursor for
+ * the next page (a daily note's sort key, `<date>/<id>`, when more follow), and the notes it could not read.
+ */
 const page = (hits: Hit[], total = hits.length, more = false, unreadable: string[] = []) =>
-  Response.json({ total, hits, more, unreadable });
+  Response.json({ total, hits, more, next: more ? `${hits.at(-1)!.note}/${hits.at(-1)!.note}` : null, unreadable });
 
 test("typing in Search shows each note containing the word, with its matching lines", async () => {
   answerSearch = async (url) => {
@@ -256,7 +259,7 @@ test("a search shows the total and its first page; Show more is a button that ad
   expect(results()!.contains(showMoreButton()!)).toBe(false);
 
   await click(showMoreButton()!);
-  expect(urls).toEqual(["/api/search?q=cat", "/api/search?q=cat&before=2026-10-20"]);
+  expect(urls).toEqual(["/api/search?q=cat", "/api/search?q=cat&before=2026-10-20%2F2026-10-20"]);
   expect(resultNames()).toEqual(["2026-10-31", "2026-10-20", "2026-10-10"]);
   expect(document.activeElement?.textContent).toBe("2026-10-10"); // the first new result
   expect(showMoreButton()).toBeUndefined(); // the last page

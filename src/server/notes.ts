@@ -90,7 +90,7 @@ export type Note = { note: string; text: string };
  * Every note on disk, read now: the files are the source of truth, so a note edited in a text editor
  * is read with its new text, and only files that exist are notes (a day with no file is not one). A
  * missing notes folder has no notes. A note file that can't be read is skipped, logged with its name
- * and error, and named in `unreadable` (newest first), so one bad file never hides the others. A
+ * and error, and named in `unreadable` (by id, Z to A), so one bad file never hides the others. A
  * folder that can't be listed is an error thrown to the caller.
  */
 function readNotes(notesDir: string): { notes: Note[]; unreadable: string[] } {
@@ -139,56 +139,72 @@ function findNote(notesDir: string, id: string): string | null {
   return listNotes(notesDir).find((note) => sameNote(note, id)) ?? null;
 }
 
-/** Newest first: ids compare as text, so dated notes sort by date. */
+/** Newest first: sort keys (and the ids of unreadable notes) compared as text, Z to A. */
 const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
-const byNewest = (a: { note: string }, b: { note: string }) => newestFirst(a.note, b.note);
+
+/**
+ * Where `note` sits in newest-first order: `<created date>/<id>`, the one place that order is decided,
+ * and also the search paging cursor. Compared as text with newestFirst, keys put notes by created date
+ * (createdDate), newest first, then notes of the same date by id, Z to A. A titled note with no created
+ * date has an empty date, so its key starts with `/`, which sorts below any digit: after every dated
+ * note. A file name can't hold `/` and the date is fixed-length or empty, so keys are unique and
+ * compare date first.
+ */
+function sortKey(note: Note): string {
+  return `${createdDate(note) ?? ""}/${note.note}`;
+}
 
 /** How many hits one page of search answers. The one place the page size lives. */
 export const SEARCH_PAGE_SIZE = 20;
 
 /**
  * One page of a search: up to SEARCH_PAGE_SIZE hits, how many notes match in all, whether more follow,
- * and the notes that could not be read (see readNotes).
+ * the cursor that asks for the next page (`next`, null on the last page), and the notes that could
+ * not be read (see readNotes).
  */
-export type SearchPage = { total: number; hits: SearchHit[]; more: boolean; unreadable: string[] };
+export type SearchPage = { total: number; hits: SearchHit[]; more: boolean; next: string | null; unreadable: string[] };
 
 /**
- * One page of the notes containing `query`, newest first, how many notes contain it in all, and the
- * notes that could not be read. A line matches when it contains the trimmed query, ignoring case.
- * Without `before` the page is the newest; `before` is the id of the last hit already shown, and the
- * page is the hits that come after it in newest-first order, so a note captured between pages never
- * shifts or repeats one. `before` is only compared with ids, never used as a path. An empty query
- * finds nothing and reads nothing. Unreadable notes are skipped and named in `unreadable` on every
- * page; a folder that can't be listed is thrown to the caller.
+ * One page of the notes containing `query`, newest first by created date (see sortKey), how many
+ * notes contain it in all, and the notes that could not be read. A line matches when it contains the
+ * trimmed query, ignoring case. Without `before` the page is the newest; `before` is the `next` of the
+ * page already shown, a position in that order that doesn't depend on any note still existing, and
+ * the page is the hits after it, so a note captured between pages never shifts or repeats one.
+ * `before` is only compared with sort keys, never used as a path. An empty query finds nothing and
+ * reads nothing. Unreadable notes are skipped and named in `unreadable` on every page; a folder that
+ * can't be listed is thrown to the caller.
  */
 export function searchNotes(notesDir: string, query: string, before?: string): SearchPage {
   const word = query.trim().toLowerCase();
-  if (!word) return { total: 0, hits: [], more: false, unreadable: [] };
+  if (!word) return { total: 0, hits: [], more: false, next: null, unreadable: [] };
   const { notes, unreadable } = readNotes(notesDir);
-  const all: SearchHit[] = [];
-  for (const { note, text } of notes) {
-    const lines = text
+  const all: { key: string; hit: SearchHit }[] = [];
+  for (const note of notes) {
+    const lines = note.text
       .split(/\r?\n/)
       .filter((line) => line.toLowerCase().includes(word))
       .map((line) => line.trimEnd());
-    if (lines.length) all.push({ note, lines });
+    if (lines.length) all.push({ key: sortKey(note), hit: { note: note.note, lines } });
   }
-  all.sort(byNewest);
-  const rest = before === undefined ? all : all.filter((hit) => byNewest(hit, { note: before }) > 0);
-  return { total: all.length, hits: rest.slice(0, SEARCH_PAGE_SIZE), more: rest.length > SEARCH_PAGE_SIZE, unreadable };
+  all.sort((a, b) => newestFirst(a.key, b.key));
+  const rest = before === undefined ? all : all.filter(({ key }) => newestFirst(key, before) > 0);
+  const page = rest.slice(0, SEARCH_PAGE_SIZE);
+  const more = rest.length > SEARCH_PAGE_SIZE;
+  return { total: all.length, hits: page.map(({ hit }) => hit), more, next: more ? page.at(-1)!.key : null, unreadable };
 }
 
 /**
- * The ids of every other note that links to note `id` with `[[...]]`, newest first: a note linking to
- * itself is not its own backlink. A link names a note by its title, ignoring case, so `[[a/B]]` links
- * to the note `a-b`. Notes that can't be read are skipped and named in `unreadable`; a folder
- * that can't be listed is thrown to the caller.
+ * The ids of every other note that links to note `id` with `[[...]]`, newest first by created date
+ * (see sortKey): a note linking to itself is not its own backlink. A link names a note by its title,
+ * ignoring case, so `[[a/B]]` links to the note `a-b`. Notes that can't be read are skipped and named
+ * in `unreadable`; a folder that can't be listed is thrown to the caller.
  */
 export function backlinks(notesDir: string, id: string): { backlinks: string[]; unreadable: string[] } {
   const { notes, unreadable } = readNotes(notesDir);
   const named = (title: string) => sameNote(noteIdForTitle(title) ?? "", id);
   const linking = notes.filter((note) => !sameNote(note.note, id) && linkTitles(note.text).some(named));
-  return { backlinks: linking.sort(byNewest).map((n) => n.note), unreadable };
+  const keyed = linking.map((note) => ({ key: sortKey(note), note: note.note }));
+  return { backlinks: keyed.sort((a, b) => newestFirst(a.key, b.key)).map((n) => n.note), unreadable };
 }
 
 /**

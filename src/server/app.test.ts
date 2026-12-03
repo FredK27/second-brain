@@ -142,8 +142,8 @@ test.skipIf(!chmodWorks)("one note file that can't be read leaves search, openin
   try {
     const app = createApp(db, notesDir);
     const hits = [
-      { note: "Target", lines: ["- cat"] },
       { note: "2026-11-01", lines: ["- 08:00 cat, see [[Target]]"] },
+      { note: "Target", lines: ["- cat"] },
     ];
     expect(await search(app, "cat")).toEqual({ status: 200, body: page(hits, 2, false, ["Locked"]) });
     const res = await app.request("/api/notes/Target");
@@ -265,7 +265,7 @@ const search = async (app: ReturnType<typeof createApp>, query?: string, before?
   const res = await app.request(`/api/search${q}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`);
   return { status: res.status, body: await res.json() };
 };
-const page = (hits: unknown[], total = hits.length, more = false, unreadable: string[] = []) => ({ total, hits, more, unreadable });
+const page = (hits: unknown[], total = hits.length, more = false, unreadable: string[] = []) => ({ total, hits, more, next: null, unreadable });
 
 test("a note edited while the app was stopped is found by its new text after it starts", async () => {
   mkdirSync(notesDir, { recursive: true });
@@ -294,14 +294,15 @@ test("a captured thought is found by search", async () => {
   expect(body).toEqual(page([{ note: localDate(new Date()), lines: [expect.stringMatching(/^- \d\d:\d\d hello world$/)] }]));
 });
 
-test("a search's `before` asks for the page after that note; an empty `before` is the first page", async () => {
+test("a search's `before`, the previous page's `next`, asks for the page after it; an empty `before` is the first page", async () => {
   mkdirSync(notesDir, { recursive: true });
   for (let i = 10; i < 32; i++) writeFileSync(join(notesDir, `2026-10-${i}.md`), `# 2026-10-${i}\n\n- 08:00 tea\n`);
   const app = createApp(db, notesDir);
   const first = (await search(app, "tea")).body;
   expect([first.total, first.hits.length, first.more, first.hits[0].note]).toEqual([22, 20, true, "2026-10-31"]);
+  expect(first.next).toBe("2026-10-12/2026-10-12");
   expect((await search(app, "tea", "")).body).toEqual(first);
-  const next = await search(app, "tea", "2026-10-12");
+  const next = await search(app, "tea", first.next);
   expect(next).toEqual({ status: 200, body: page([{ note: "2026-10-11", lines: ["- 08:00 tea"] }, { note: "2026-10-10", lines: ["- 08:00 tea"] }], 22) });
 });
 
