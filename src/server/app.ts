@@ -1,14 +1,15 @@
 import { type Context, Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
-import { appendCapture, NoteError, backlinks, ensureTitledNote, isOld, localDate, type Note, readNote, readToday, resurface, searchNotes } from "./notes";
+import { appendCapture, MissingNoteError, NoteError, backlinks, ensureTitledNote, isOld, localDate, type Note, readNote, readToday, resurface, searchNotes } from "./notes";
 
-// Answers a request that failed with 500. The log has the error, path and all; the answer says
+// Answers a request that failed with 500, or 404 when the error says the note named does not
+// exist (a MissingNoteError). The log has the error, path and all; the answer says
 // `what` failed and why: the error's own words when it is a NoteError (they name only a note), else
 // `reason`. Never a file-system message, which can hold a path on disk.
 function failed(c: Context, log: string, what: string, reason: string, err: unknown) {
   console.error(`${log} failed:`, err);
-  return c.json({ error: `${what}: ${err instanceof NoteError ? err.message : reason}` }, 500);
+  return c.json({ error: `${what}: ${err instanceof NoteError ? err.message : reason}` }, err instanceof MissingNoteError ? 404 : 500);
 }
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
@@ -87,7 +88,7 @@ export function createApp(db: Database, notesDir: string): Hono {
   // Appends one thought to the note named `note`, or to today's daily note when there is none, and
   // answers with that note as saved, its backlinks and its unreadable notes, as GET /api/notes/:id
   // does, so the panel shows them as they are on disk; when the folder can't be listed, the answer has
-  // neither. The note must exist: a capture never creates a titled note.
+  // neither. The note must exist: a capture never creates a titled note; when it doesn't, the answer is 404.
   app.post("/api/captures", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { text?: unknown; note?: unknown } | null;
     if (typeof body?.text !== "string" || (body.note !== undefined && typeof body.note !== "string")) {
