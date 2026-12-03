@@ -4,7 +4,7 @@ import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, createResurface, resurfaceMessage } from "./resurface";
-import { type SearchView, countMessage, createSearch } from "./search";
+import { type SearchView, countMessage, createSearch, unreadableMessage } from "./search";
 
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
@@ -183,6 +183,7 @@ export function App() {
                 ) : (
                   <p>No notes link here.</p>
                 )}
+                {unreadableMessage(opened.note.unreadable) && <p role="status">{unreadableMessage(opened.note.unreadable)}</p>}
               </section>
               <button type="button" onClick={() => close(opened.note.note)}>
                 Close
@@ -198,6 +199,11 @@ export function App() {
       {found && !found.ok && (
         <p role="alert" style={alertStyle}>
           {found.error}
+        </p>
+      )}
+      {found?.ok && unreadableMessage(found.unreadable) && (
+        <p role="status" style={{ overflowWrap: "anywhere" }}>
+          {unreadableMessage(found.unreadable)}
         </p>
       )}
       {found?.ok && <p style={{ overflowWrap: "anywhere" }}>{countMessage(found.total, found.query)}</p>}

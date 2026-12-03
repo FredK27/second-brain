@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -96,7 +96,7 @@ test("a capture into a note that doesn't end with a newline starts on its own li
 test("a note that links to itself is not its own backlink", () => {
   writeNote("Ideas.md", "# Ideas\n\n- see [[ideas]]\n");
   writeNote("Other.md", "# Other\n\n- see [[Ideas]]\n");
-  expect(backlinks(notesDir, "Ideas")).toEqual(["Other"]);
+  expect(backlinks(notesDir, "Ideas")).toEqual({ backlinks: ["Other"], unreadable: [] });
 });
 
 test("a capture into a note that does not exist throws and creates nothing", () => {
@@ -132,19 +132,20 @@ test("search finds every note containing the word, with its matching lines, igno
       { note: "2026-11-01", lines: ["- 08:00 fed the Cat"] },
     ],
     more: false,
+    unreadable: [],
   });
 });
 
 test("a word in no note finds nothing, and so does an empty query", () => {
   writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 coffee\n");
-  const none = { total: 0, hits: [], more: false };
+  const none = { total: 0, hits: [], more: false, unreadable: [] };
   expect(searchNotes(notesDir, "zebra")).toEqual(none);
   expect(searchNotes(notesDir, "")).toEqual(none);
   expect(searchNotes(notesDir, "  \t ")).toEqual(none);
 });
 
 test("search with no notes folder finds nothing and does not create it", () => {
-  expect(searchNotes(notesDir, "cat")).toEqual({ total: 0, hits: [], more: false });
+  expect(searchNotes(notesDir, "cat")).toEqual({ total: 0, hits: [], more: false, unreadable: [] });
   expect(existsSync(notesDir)).toBe(false);
 });
 
@@ -205,7 +206,7 @@ test("search over 1,000 notes finds exactly the notes with the word, and one pag
   let start = performance.now();
   const narrow = searchNotes(notesDir, "marmalade");
   let ms = performance.now() - start;
-  expect(narrow).toEqual({ total: 5, hits: expected, more: false });
+  expect(narrow).toEqual({ total: 5, hits: expected, more: false, unreadable: [] });
   expect(ms).toBeLessThan(500);
 
   start = performance.now();
@@ -273,9 +274,9 @@ test("backlinks are every note linking to the note, newest first, by the note's 
   writeNote("2026-11-04.md", "# 2026-11-04\n\n- 09:00 [[Other]]\n");
   writeNote("2026-11-05.md", "# 2026-11-05\n\n- 09:07 read [[ Some Title ]] and [[a/b]]\n");
   writeNote("Plans.md", "# Plans\n\n[[Some Title]]\n");
-  expect(backlinks(notesDir, "Some Title")).toEqual(["Plans", "2026-11-05", "2026-11-01"]);
-  expect(backlinks(notesDir, "a-b")).toEqual(["2026-11-05"]);
-  expect(backlinks(notesDir, "Nobody")).toEqual([]);
+  expect(backlinks(notesDir, "Some Title")).toEqual({ backlinks: ["Plans", "2026-11-05", "2026-11-01"], unreadable: [] });
+  expect(backlinks(notesDir, "a-b")).toEqual({ backlinks: ["2026-11-05"], unreadable: [] });
+  expect(backlinks(notesDir, "Nobody")).toEqual({ backlinks: [], unreadable: [] });
 });
 
 test("a note is named ignoring letter case: one file, one id, and backlinks from every spelling", () => {
@@ -285,13 +286,46 @@ test("a note is named ignoring letter case: one file, one id, and backlinks from
   expect(ensureTitledNote(notesDir, "bob smith")).toBe("Bob Smith");
   expect(readdirSync(notesDir).sort()).toEqual(["2026-11-20.md", "2026-11-21.md", "Bob Smith.md"]);
   expect(readNote(notesDir, "BOB SMITH")?.note).toBe("Bob Smith");
-  expect(backlinks(notesDir, "Bob Smith")).toEqual(["2026-11-21", "2026-11-20"]);
+  expect(backlinks(notesDir, "Bob Smith")).toEqual({ backlinks: ["2026-11-21", "2026-11-20"], unreadable: [] });
 });
 
 test("with no notes folder nothing links anywhere", () => {
-  expect(backlinks(notesDir, "Some Title")).toEqual([]);
+  expect(backlinks(notesDir, "Some Title")).toEqual({ backlinks: [], unreadable: [] });
   expect(existsSync(notesDir)).toBe(false);
 });
+
+// chmod can't make a file unreadable on Windows, and root reads it anyway.
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "a note file that can't be read is skipped and logged: search, backlinks and resurfacing still answer from every other note",
+  () => {
+    writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 fed the cat, see [[Some Title]]\n");
+    writeNote("Other.md", "# Other\n\n- cat nap\n");
+    writeNote("Locked.md", "# Locked\n\n- cat [[Some Title]]\n");
+    const locked = join(notesDir, "Locked.md");
+    chmodSync(locked, 0o000);
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(searchNotes(notesDir, "cat")).toEqual({
+        total: 2,
+        more: false,
+        hits: [
+          { note: "Other", lines: ["- cat nap"] },
+          { note: "2026-11-01", lines: ["- 08:00 fed the cat, see [[Some Title]]"] },
+        ],
+        unreadable: ["Locked"],
+      });
+      expect(backlinks(notesDir, "Some Title")).toEqual({ backlinks: ["2026-11-01"], unreadable: ["Locked"] });
+      expect(resurface(notesDir, new Date(2026, 11, 1))).toEqual(["2026-11-01"]);
+      expect(logged).toHaveBeenCalledWith(
+        expect.stringContaining("Locked.md"),
+        expect.objectContaining({ code: "EACCES" }),
+      );
+    } finally {
+      logged.mockRestore();
+      chmodSync(locked, 0o644); // so afterEach can delete it
+    }
+  },
+);
 
 /** A note with no text: a daily note's created date comes from its name alone. */
 const daily = (note: string) => ({ note, text: "" });

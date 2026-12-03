@@ -2,8 +2,11 @@
 
 import type { NoteFile } from "./capture";
 
-/** One note as the server answers it: its id, its text, and the ids of the notes that link to it. */
-export type Note = NoteFile & { backlinks: string[] };
+/**
+ * One note as the server answers it: its id, its text, the ids of the notes that link to it, and of
+ * the notes that could not be read to find them.
+ */
+export type Note = NoteFile & { backlinks: string[]; unreadable: string[] };
 
 /** What the screen shows for an opened note: the note, or why it could not be opened. */
 export type OpenView = { ok: true; note: Note } | { ok: false; error: string };
@@ -20,7 +23,8 @@ export async function fetchNote(id: string, fetchFn: typeof fetch = fetch): Prom
   if (!res.ok || typeof body?.text !== "string" || !Array.isArray(body.backlinks)) {
     return { ok: false, error: body?.error ?? `Could not open: ${res.status} ${res.statusText}` };
   }
-  return { ok: true, note: { note: body.note, text: body.text, backlinks: body.backlinks } };
+  const unreadable = Array.isArray(body.unreadable) ? body.unreadable : [];
+  return { ok: true, note: { note: body.note, text: body.text, backlinks: body.backlinks, unreadable } };
 }
 
 /** Asks the server to make sure the note `[[title]]` links to exists, and answers its id. */
