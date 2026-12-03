@@ -99,9 +99,9 @@ The factory files one phase at a time. Each phase leaves the product working.
 ### Phase 4: Links and backlinks
 
 - **Proves:** notes connect to each other without folders or tags.
-- **Outcome:** `[[Title]]` in a capture becomes a link; following it opens that note (creating it, empty, if it doesn't exist); every note lists the notes that link to it.
+- **Outcome:** `[[Title]]` in a capture becomes a link; following it opens that note (creating it, with only its heading and created date, if it doesn't exist); every note lists the notes that link to it.
 - **Acceptance:**
-  - [ ] `[[Some Title]]` in a capture renders as a link; clicking it opens the note "Some Title", and an empty note is created as a markdown file if it did not exist.
+  - [ ] `[[Some Title]]` in a capture renders as a link; clicking it opens the note "Some Title", and if it did not exist a markdown file is created holding only its `# Some Title` heading and the date it was created.
   - [ ] The note "Some Title" lists every note that links to it under Backlinks.
   - [ ] The owner can capture into an open note, not only today's daily note.
 - **Before the bet's window starts:** Phase 4 is merged and the release-level Acceptance list passes.
