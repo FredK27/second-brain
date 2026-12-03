@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -18,15 +18,20 @@ let answerCapture: (body: unknown) => Promise<Response>;
 let answerSearch: (url: string) => Promise<Response>;
 let answerOpen: (url: string) => Promise<Response>;
 let answerCreate: (body: unknown) => Promise<Response>;
-let resurfaced: string[];
+let resurfaced: string[] | { error: string };
+let resurfacedGets: number;
 const realFetch = globalThis.fetch;
 
 beforeEach(async () => {
   posts = 0;
+  resurfacedGets = 0;
   resurfaced = ["2026-10-01", "2026-10-09", "2026-10-15"];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === "/api/today") return Response.json(today);
-    if (url === "/api/resurfaced") return Response.json(resurfaced);
+    if (url === "/api/resurfaced") {
+      resurfacedGets++;
+      return Response.json(resurfaced, { status: Array.isArray(resurfaced) ? 200 : 500 });
+    }
     if (url.startsWith("/api/search")) return answerSearch(url);
     if (url.startsWith("/api/notes/")) return answerOpen(url);
     if (url === "/api/notes") return answerCreate(JSON.parse(String(init?.body)));
@@ -45,6 +50,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   globalThis.fetch = realFetch;
+  setSystemTime(); // back to the real clock
 });
 
 const input = () => container.querySelector("input") as HTMLInputElement;
@@ -300,6 +306,41 @@ test("with fewer than 3 old notes, the home screen shows the ones there are and 
   await reload([]);
   expect(oldButtons()).toHaveLength(0);
   expect(oldNotes().textContent).toContain("No notes older than 7 days yet.");
+});
+
+/** Moves the clock `days` days on and gives the window focus, as when the owner comes back to the tab. */
+async function focusAfter(days: number) {
+  setSystemTime(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+}
+
+test("left open past midnight, the old notes change to the new day's on focus, and focus on the same day asks nothing", async () => {
+  expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-01", "2026-10-09", "2026-10-15"]);
+  expect(resurfacedGets).toBe(1);
+  await focusAfter(0);
+  expect(resurfacedGets).toBe(1);
+  resurfaced = ["2026-10-02", "2026-10-10", "2026-10-16"];
+  await focusAfter(1);
+  expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-02", "2026-10-10", "2026-10-16"]);
+  expect(resurfacedGets).toBe(2);
+});
+
+test("left open past midnight in a focused tab, a capture that rolls today's note over shows the new day's old notes", async () => {
+  setSystemTime(new Date(Date.now() + 24 * 60 * 60 * 1000)); // no focus event: the tab never lost it
+  resurfaced = ["2026-10-02", "2026-10-10", "2026-10-16"];
+  answerCapture = async () => Response.json({ note: "2026-11-06", text: "# 2026-11-06\n\n- 00:10 hi\n", backlinks: [] }, { status: 201 });
+  await type("hi");
+  await press("Enter", input());
+  expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-02", "2026-10-10", "2026-10-16"]);
+  expect(resurfacedGets).toBe(2);
+});
+
+test("a failed reload of the old notes on a new day shows the error under From your notes", async () => {
+  resurfaced = { error: "Could not load old notes: EACCES" };
+  await focusAfter(1);
+  expect(oldNotes().querySelector("[role=alert]")?.textContent).toBe("Could not load old notes: EACCES");
 });
 
 test("a first heading that differs from the note's name is shown, not hidden", async () => {

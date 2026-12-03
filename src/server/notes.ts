@@ -177,11 +177,18 @@ export function noteIdForTitle(title: string): string | null {
 }
 
 /**
- * Makes sure the note `[[title]]` links to exists, and returns its id as spelled on disk: an existing
- * note it names (in any letter case, a daily note too) is found, and otherwise it is created with its
- * `# Title` heading. Never overwrites. Null when the title is blank. Write errors are thrown to the caller.
+ * The line under a titled note's heading that records the local date the app created it, so the note
+ * can count as old: `Created YYYY-MM-DD`. Written by ensureTitledNote, read by createdDate.
  */
-export function ensureTitledNote(notesDir: string, title: string): string | null {
+const CREATED = "Created ";
+
+/**
+ * Makes sure the note `[[title]]` links to exists, and returns its id as spelled on disk: an existing
+ * note it names (in any letter case, a daily note too) is found, and left as it is. Otherwise it is
+ * created with its `# Title` heading, a blank line and `Created <local date of now>`. Never overwrites.
+ * Null when the title is blank. Write errors are thrown to the caller.
+ */
+export function ensureTitledNote(notesDir: string, title: string, now = new Date()): string | null {
   const id = noteIdForTitle(title);
   if (!id) return null;
   const existing = findNote(notesDir, id);
@@ -189,22 +196,33 @@ export function ensureTitledNote(notesDir: string, title: string): string | null
   mkdirSync(notesDir, { recursive: true });
   try {
     // The id holds no separator, so the file is inside the notes folder; "wx" never overwrites.
-    writeFileSync(join(notesDir, `${id}.md`), `# ${title.trim()}\n\n`, { flag: "wx" });
+    writeFileSync(join(notesDir, `${id}.md`), `# ${title.trim()}\n\n${CREATED}${localDate(now)}\n\n`, { flag: "wx" });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
   }
   return id;
 }
 
-/**
- * The date a note was created, as YYYY-MM-DD: for a daily note, the date in its name. Titled notes
- * have none recorded yet, so they are never old.
- */
-export function createdDate(id: string): string | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(id);
+/** `date` when it is a real YYYY-MM-DD date (2026-02-30 is not), else null. */
+function validDate(date: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!match) return null;
   const [y, m, d] = match.slice(1).map(Number) as [number, number, number];
-  return localDate(new Date(y, m - 1, d)) === id ? id : null; // 2026-02-30 is not a date
+  return localDate(new Date(y, m - 1, d)) === date ? date : null;
+}
+
+/**
+ * The date a note was created, as YYYY-MM-DD. For a daily note, the date in its name, whatever its
+ * text says. For any other note, the date on the `Created YYYY-MM-DD` line the app writes as its
+ * third line, under the heading and a blank line; the same words further down the note don't count.
+ * A note with neither has no created date, so it is never old: titled notes made before the app
+ * recorded the date, or by hand, until the owner adds the line.
+ */
+export function createdDate({ note, text }: Note): string | null {
+  const daily = validDate(note);
+  if (daily) return daily;
+  const recorded = new RegExp(`^#[^\\r\\n]*\\r?\\n\\r?\\n${CREATED}(\\S+)\\r?(?:\\n|$)`).exec(text);
+  return recorded ? validDate(recorded[1]!) : null;
 }
 
 const DAY_MS = 86_400_000;
@@ -214,12 +232,12 @@ const utcDay = (date: string) => {
 };
 
 /**
- * Whether opening note `id` on the local day of `now` opens an old note: one created more than 7
- * days before. The one place the rule lives. Days are counted between UTC midnights, so a daylight
- * saving change in between never shifts the count.
+ * Whether opening `note` on the local day of `now` opens an old note: one created (createdDate) more
+ * than 7 days before. The one place the rule lives. Days are counted between UTC midnights, so a
+ * daylight saving change in between never shifts the count.
  */
-export function isOld(id: string, now = new Date()): boolean {
-  const created = createdDate(id);
+export function isOld(note: Note, now = new Date()): boolean {
+  const created = createdDate(note);
   if (!created) return false;
   return (utcDay(localDate(now)) - utcDay(created)) / DAY_MS > 7;
 }
@@ -241,14 +259,14 @@ export const RESURFACE_COUNT = 3;
  * errors are thrown to the caller.
  */
 export function resurface(notesDir: string, now = new Date()): string[] {
-  const ids = listNotes(notesDir);
+  const notes = [...eachNote(notesDir)];
   const ranked = (offset: number) => {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12);
     const date = localDate(day);
     const rank = (id: string) => createHash("sha256").update(`${date}\n${id}`).digest("hex");
-    return ids
-      .filter((id) => isOld(id, day))
-      .map((id) => ({ id, rank: rank(id) }))
+    return notes
+      .filter((n) => isOld(n, day))
+      .map(({ note: id }) => ({ id, rank: rank(id) }))
       .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : a.id < b.id ? -1 : 1))
       .map(({ id }) => id);
   };

@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
-import { type ResurfaceView, fetchResurfaced, resurfaceMessage } from "./resurface";
+import { type ResurfaceView, createResurface, resurfaceMessage } from "./resurface";
 import { type SearchView, countMessage, createSearch } from "./search";
 
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
@@ -26,6 +26,7 @@ export function App() {
   // flushSync renders an added page before Show more moves focus into it.
   const { search, more } = useMemo(() => createSearch((update) => flushSync(() => setFound(update))), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
+  const refreshOld = useMemo(() => createResurface(setOld), []);
   const openedBox = useRef<HTMLDivElement>(null);
   // Each answer to an open moves focus to the note (or why it failed), which scrolls it into view:
   // it renders above the results, so a result clicked far down the list would otherwise seem to do
@@ -76,9 +77,21 @@ export function App() {
     shown.current = note;
   }, [opened]);
 
+  // The day's old notes load on first render, and again when a capture rolls today's note over to a new date.
   useEffect(() => {
-    void fetchResurfaced().then(setOld);
-  }, []);
+    void refreshOld();
+  }, [refreshOld, today?.note]);
+
+  // A page left open overnight shows the new day's old notes the next time it is looked at.
+  useEffect(() => {
+    const onUse = () => void refreshOld();
+    window.addEventListener("focus", onUse);
+    document.addEventListener("visibilitychange", onUse);
+    return () => {
+      window.removeEventListener("focus", onUse);
+      document.removeEventListener("visibilitychange", onUse);
+    };
+  }, [refreshOld]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
