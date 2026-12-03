@@ -106,11 +106,14 @@ async function search(text: string) {
 }
 
 const results = () => container.querySelector("ul[aria-label='Search results']");
+type Hit = { note: string; lines: string[] };
+/** The server's answer to a search: one page of hits, the total, and whether more follow. */
+const page = (hits: Hit[], total = hits.length, more = false) => Response.json({ total, hits, more });
 
 test("typing in Search shows each note containing the word, with its matching lines", async () => {
   answerSearch = async (url) => {
     expect(url).toBe("/api/search?q=cat");
-    return Response.json([
+    return page([
       { note: "2026-11-04", lines: ["- 09:30 cat nap", "- 10:00 category"] },
       { note: "2026-11-01", lines: ["- 08:00 fed the cat"] },
     ]);
@@ -118,11 +121,13 @@ test("typing in Search shows each note containing the word, with its matching li
   await search("cat");
   const shown = [...results()!.querySelectorAll("li")].map((li) => li.textContent);
   expect(shown).toEqual(["2026-11-04- 09:30 cat nap- 10:00 category", "2026-11-01- 08:00 fed the cat"]);
+  expect(container.textContent).toContain("2 notes contain “cat”.");
+  expect(showMoreButton()).toBeUndefined(); // every match is shown
   expect(posts).toBe(0);
 });
 
 test("a word in no note shows an empty result, not an error", async () => {
-  answerSearch = async () => Response.json([]);
+  answerSearch = async () => page([]);
   await search(" zebra ");
   expect(container.textContent).toContain("No notes contain “zebra”.");
   expect(alertText()).toBeNull();
@@ -130,7 +135,7 @@ test("a word in no note shows an empty result, not an error", async () => {
 
 test("an empty result for a long word wraps inside the column instead of widening the page", async () => {
   const long = "x".repeat(200);
-  answerSearch = async () => Response.json([]);
+  answerSearch = async () => page([]);
   await search(long);
   const empty = [...container.querySelectorAll("p")].find((p) => p.textContent?.startsWith("No notes contain"));
   expect(empty?.textContent).toBe(`No notes contain “${long}”.`);
@@ -139,7 +144,7 @@ test("an empty result for a long word wraps inside the column instead of widenin
 
 test("a long note name in the search results wraps inside the column instead of widening the page", async () => {
   const long = "n".repeat(200);
-  answerSearch = async () => Response.json([{ note: long, lines: ["- 09:30 cat nap"] }]);
+  answerSearch = async () => page([{ note: long, lines: ["- 09:30 cat nap"] }]);
   await search("cat");
   const button = results()!.querySelector("li button") as HTMLButtonElement;
   expect(button.textContent).toBe(long);
@@ -152,7 +157,7 @@ const click = (el: HTMLElement) => act(async () => el.click());
 const old = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n", backlinks: [] };
 
 async function searchCat() {
-  answerSearch = async () => Response.json([{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }]);
+  answerSearch = async () => page([{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }]);
   await search("cat");
 }
 
@@ -186,7 +191,7 @@ const closeButton = () => [...opened()!.querySelectorAll("button")].find((b) => 
 
 test("Close hides the opened note and returns focus to the result that opened it", async () => {
   answerSearch = async () =>
-    Response.json([
+    page([
       { note: "2026-11-04", lines: ["- 09:30 cat nap"] },
       { note: "2026-11-01", lines: ["- 08:00 fed the cat"] },
     ]);
@@ -203,11 +208,72 @@ test("Close returns focus to the search box when the result that opened it is go
   answerOpen = async () => Response.json(old);
   await searchCat();
   await click(resultButton());
-  answerSearch = async () => Response.json([]);
+  answerSearch = async () => page([]);
   await search("zebra");
   await click(closeButton());
   expect(opened()).toBeNull();
   expect(document.activeElement).toBe(searchBox());
+});
+
+const showMoreButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Show more");
+const hitsFor = (days: number[]) => days.map((d) => ({ note: `2026-10-${String(d).padStart(2, "0")}`, lines: [`- 08:00 cat ${d}`] }));
+const resultNames = () => [...results()!.querySelectorAll("li > button")].map((b) => b.textContent);
+
+/** Searches "cat" with 3 matching notes: a page of 2, then a page of 1. */
+async function searchPaged(urls: string[] = []) {
+  answerSearch = async (url) => {
+    urls.push(url);
+    return url.includes("before=") ? page(hitsFor([10]), 3) : page(hitsFor([31, 20]), 3, true);
+  };
+  await search("cat");
+}
+
+test("a search shows the total and its first page; Show more is a button that adds the next page and moves focus to it", async () => {
+  const urls: string[] = [];
+  await searchPaged(urls);
+  expect(container.textContent).toContain("3 notes contain “cat”.");
+  expect(resultNames()).toEqual(["2026-10-31", "2026-10-20"]);
+  expect(showMoreButton()?.type).toBe("button"); // reached with Tab, pressed with Enter or Space
+  expect(results()!.contains(showMoreButton()!)).toBe(false);
+
+  await click(showMoreButton()!);
+  expect(urls).toEqual(["/api/search?q=cat", "/api/search?q=cat&before=2026-10-20"]);
+  expect(resultNames()).toEqual(["2026-10-31", "2026-10-20", "2026-10-10"]);
+  expect(document.activeElement?.textContent).toBe("2026-10-10"); // the first new result
+  expect(showMoreButton()).toBeUndefined(); // the last page
+});
+
+test("Close after opening a result from the next page returns focus to that result", async () => {
+  answerOpen = async () => Response.json({ note: "2026-10-10", text: "# 2026-10-10\n\n- 08:00 cat 10\n", backlinks: [] });
+  await searchPaged();
+  await click(showMoreButton()!);
+  const added = results()!.querySelectorAll("li > button")[2] as HTMLButtonElement;
+  await click(added);
+  await click(closeButton());
+  expect(document.activeElement).toBe(added);
+});
+
+test("a new query after Show more starts again from its first page", async () => {
+  await searchPaged();
+  await click(showMoreButton()!);
+  answerSearch = async (url) => {
+    expect(url).toBe("/api/search?q=dog");
+    return page(hitsFor([5, 4]), 30, true);
+  };
+  await search("dog");
+  expect(resultNames()).toEqual(["2026-10-05", "2026-10-04"]);
+  expect(container.textContent).toContain("30 notes contain “dog”.");
+});
+
+test("a failed Show more keeps the results and the button, and says why, wrapping inside the column", async () => {
+  await searchPaged();
+  answerSearch = async () => Response.json({ error: `Could not search: ${"e".repeat(200)}` }, { status: 500 });
+  showMoreButton()!.focus(); // as a keyboard user reaches it
+  await click(showMoreButton()!);
+  expect(resultNames()).toEqual(["2026-10-31", "2026-10-20"]);
+  expect(alertText()).toBe(`Could not search: ${"e".repeat(200)}`);
+  expect((container.querySelector("[role=alert]") as HTMLElement).style.overflowWrap).toBe("anywhere");
+  expect(document.activeElement).toBe(showMoreButton()!); // pressing it again retries
 });
 
 const oldNotes = () => container.querySelector("section[aria-label='Old notes']")!;

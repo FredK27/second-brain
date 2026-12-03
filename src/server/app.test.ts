@@ -176,30 +176,30 @@ test("a capture still succeeds when recording its event fails", async () => {
   expect(readFileSync(join(notesDir, `${localDate(new Date())}.md`), "utf8")).toContain(" kept\n");
 });
 
-const search = async (app: ReturnType<typeof createApp>, query?: string) => {
-  const res = await app.request(query === undefined ? "/api/search" : `/api/search?q=${encodeURIComponent(query)}`);
+const search = async (app: ReturnType<typeof createApp>, query?: string, before?: string) => {
+  const q = query === undefined ? "" : `?q=${encodeURIComponent(query)}`;
+  const res = await app.request(`/api/search${q}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`);
   return { status: res.status, body: await res.json() };
 };
+const page = (hits: unknown[], total = hits.length, more = false) => ({ total, hits, more });
 
 test("a note edited while the app was stopped is found by its new text after it starts", async () => {
   mkdirSync(notesDir, { recursive: true });
   const path = join(notesDir, "2026-11-01.md");
   writeFileSync(path, "# 2026-11-01\n\n- 08:00 apples\n");
-  expect((await search(createApp(db, notesDir), "apples")).body).toEqual([
-    { note: "2026-11-01", lines: ["- 08:00 apples"] },
-  ]);
+  expect((await search(createApp(db, notesDir), "apples")).body).toEqual(page([{ note: "2026-11-01", lines: ["- 08:00 apples"] }]));
 
   writeFileSync(path, "# 2026-11-01\n\n- 08:00 pears\n"); // a text editor, while the app is stopped
   const restarted = createApp(db, notesDir);
-  expect((await search(restarted, "pears")).body).toEqual([{ note: "2026-11-01", lines: ["- 08:00 pears"] }]);
-  expect((await search(restarted, "apples")).body).toEqual([]);
+  expect((await search(restarted, "pears")).body).toEqual(page([{ note: "2026-11-01", lines: ["- 08:00 pears"] }]));
+  expect((await search(restarted, "apples")).body).toEqual(page([]));
 });
 
 test("a search that matches nothing, or has no word, answers 200 with no results", async () => {
   const app = createApp(db, notesDir);
   await capture(app, "hello world");
-  expect(await search(app, "zzz")).toEqual({ status: 200, body: [] });
-  expect(await search(app)).toEqual({ status: 200, body: [] });
+  expect(await search(app, "zzz")).toEqual({ status: 200, body: page([]) });
+  expect(await search(app)).toEqual({ status: 200, body: page([]) });
 });
 
 test("a captured thought is found by search", async () => {
@@ -207,7 +207,18 @@ test("a captured thought is found by search", async () => {
   await capture(app, "hello world");
   const { status, body } = await search(app, "world");
   expect(status).toBe(200);
-  expect(body).toEqual([{ note: localDate(new Date()), lines: [expect.stringMatching(/^- \d\d:\d\d hello world$/)] }]);
+  expect(body).toEqual(page([{ note: localDate(new Date()), lines: [expect.stringMatching(/^- \d\d:\d\d hello world$/)] }]));
+});
+
+test("a search's `before` asks for the page after that note; an empty `before` is the first page", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  for (let i = 10; i < 32; i++) writeFileSync(join(notesDir, `2026-10-${i}.md`), `# 2026-10-${i}\n\n- 08:00 tea\n`);
+  const app = createApp(db, notesDir);
+  const first = (await search(app, "tea")).body;
+  expect([first.total, first.hits.length, first.more, first.hits[0].note]).toEqual([22, 20, true, "2026-10-31"]);
+  expect((await search(app, "tea", "")).body).toEqual(first);
+  const next = await search(app, "tea", "2026-10-12");
+  expect(next).toEqual({ status: 200, body: page([{ note: "2026-10-11", lines: ["- 08:00 tea"] }, { note: "2026-10-10", lines: ["- 08:00 tea"] }], 22) });
 });
 
 /** Writes a daily note dated `daysAgo` local days before today, and returns its id. */
