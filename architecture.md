@@ -27,11 +27,11 @@
 ## Data
 - **Notes are markdown files**, the source of truth, under `<DATA_DIR>/notes/`.
   - A daily note is `YYYY-MM-DD.md` (local date), starting with `# YYYY-MM-DD`.
-  - Each capture appends one line to the open note, or to today's daily note when none is open: `- HH:MM <text>` in today's daily note, and `- YYYY-MM-DD HH:MM <text>` in any other note (local date and time). The open note must exist; a capture never creates a titled note.
+  - Each capture appends one line to the open note, or to today's daily note when none is open: `- HH:MM <text>` in today's daily note, and `- YYYY-MM-DD HH:MM <text>` in any other note (local date and time). The open note must exist; a capture never creates a titled note. When a note's text doesn't end with a newline (after a hand edit), the capture starts on a new line; the existing text is never changed.
   - A titled note (Phase 4) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`.
   - Search reads the note files on every query (no index): a note's id is its file name without `.md`, and a line matches when it contains the word, ignoring case. About 10 ms for 1,000 notes. Anything that lists notes reads the files that exist, never the today-note reader.
   - A link is `[[Title]]` on one line; it names the note whose id is its title under the file-name rule above, ignoring letter case (macOS and Windows treat `Bob Smith.md` and `bob smith.md` as one file, so the app does everywhere). A titled note is created only by following a link to it.
-  - Backlinks read the note files on every open and every capture, as search does (no links table): a note's backlinks are the notes with a link naming it, newest first. A capture answers the note written to with its backlinks, so a link it adds shows at once; when they can't be read, the capture is still answered as saved, without them, and the open note keeps the ones it has.
+  - Backlinks read the note files on every open and every capture, as search does (no links table): a note's backlinks are the other notes with a link naming it, newest first (a note linking to itself does not list itself). A capture answers the note written to with its backlinks as they are on disk then; when they can't be read, the capture is still answered as saved, without them, and the open note keeps the ones it has.
   - A note's created date: the date in a daily note's name. Titled notes have none recorded yet, so they are never old.
 - **SQLite at `<DATA_DIR>/app.db`**, created on first start, never committed. Holds:
   - Events: `note_captured` (the id of the note written to and the local date) and `old_note_opened` (the note's id and the local date). `bun run stats` reads only these.

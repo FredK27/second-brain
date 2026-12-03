@@ -41,9 +41,11 @@ export function readToday(notesDir: string, now = new Date()): Note {
  * that with its heading first if needed. A note `into` names must already exist (found in the folder
  * listing, in any letter case): a capture never creates one, so an error is thrown when there is
  * none. The line is `- HH:MM text` in today's daily note and `- YYYY-MM-DD HH:MM text` in any other
- * note, so the day a thought was captured is never lost. Captures are one line: newlines become
- * spaces. Returns the note written to, or null, saving nothing, when there is no text. Write errors
- * are thrown to the caller.
+ * note, so the day a thought was captured is never lost. A note whose text doesn't end with a
+ * newline (after a hand edit, say) gets one before the line, so the capture never joins its last
+ * line; the existing text is never changed. Captures are one line: newlines become spaces.
+ * Returns the note written to, or null, saving nothing, when there is no text. Write errors are
+ * thrown to the caller.
  */
 export function appendCapture(notesDir: string, raw: string, now = new Date(), into?: string): Note | null {
   const text = raw.replace(/\r?\n/g, " ").trim();
@@ -65,8 +67,10 @@ export function appendCapture(notesDir: string, raw: string, now = new Date(), i
   }
   const stamp = note === today ? localTime(now) : `${today} ${localTime(now)}`;
   const path = join(notesDir, `${note}.md`);
-  appendFileSync(path, `- ${stamp} ${text}\n`);
-  return { note, text: readFileSync(path, "utf8") };
+  const before = readFileSync(path, "utf8");
+  const added = `${before === "" || before.endsWith("\n") ? "" : "\n"}- ${stamp} ${text}\n`;
+  appendFileSync(path, added);
+  return { note, text: before + added };
 }
 
 /** A note containing the searched word: its id (the file name without `.md`) and its matching lines. */
@@ -128,14 +132,15 @@ export function searchNotes(notesDir: string, query: string): SearchHit[] {
 }
 
 /**
- * The ids of every note that links to note `id` with `[[...]]`, newest first. A link names a note
- * by its title, ignoring case, so `[[a/B]]` links to the note `a-b`. Read errors are thrown to the caller.
+ * The ids of every other note that links to note `id` with `[[...]]`, newest first: a note linking to
+ * itself is not its own backlink. A link names a note by its title, ignoring case, so `[[a/B]]` links
+ * to the note `a-b`. Read errors are thrown to the caller.
  */
 export function backlinks(notesDir: string, id: string): string[] {
   const linking: Note[] = [];
   for (const note of eachNote(notesDir)) {
     const named = (title: string) => sameNote(noteIdForTitle(title) ?? "", id);
-    if (linkTitles(note.text).some(named)) linking.push(note);
+    if (!sameNote(note.note, id) && linkTitles(note.text).some(named)) linking.push(note);
   }
   return linking.sort(byNewest).map((n) => n.note);
 }

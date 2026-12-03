@@ -273,10 +273,15 @@ test("clicking a link creates its note, opens it, and lists today's note under B
 
 const captureLabel = () => input().closest("label")?.textContent;
 
-test("with a note open, a capture goes into it and shows there with its new backlinks; with none open, into today's note", async () => {
+test("with a note open, a capture goes into it and shows there, scrolled into view, with the server's backlinks; with none open, into today's note", async () => {
   const bodies: unknown[] = [];
   const ideas = { note: "Ideas", text: "# Ideas\n\n", backlinks: ["2026-11-01"] };
-  const savedIdeas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 see [[Ideas]]\n", backlinks: ["Ideas", "2026-11-01"] };
+  const savedIdeas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n", backlinks: ["2026-11-02", "2026-11-01"] };
+  const scrolled: [Element, unknown][] = [];
+  const realScroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element, arg?: unknown) {
+    scrolled.push([this, arg]);
+  };
   answerOpen = async () => Response.json(ideas);
   answerCapture = async (body) => {
     bodies.push(body);
@@ -286,11 +291,15 @@ test("with a note open, a capture goes into it and shows there with its new back
   await click(oldButtons()[0]!);
   expect(captureLabel()).toBe("Capture into Ideas (press n)");
 
-  await type("see [[Ideas]]");
+  await type("hi");
   await press("Enter", input());
-  expect(bodies).toEqual([{ text: "see [[Ideas]]", note: "Ideas" }]);
-  expect(opened()?.querySelector("pre")?.textContent).toStartWith("- 2026-11-05 09:07 see ");
-  expect(backlinks()?.textContent).toBe("BacklinksIdeas2026-11-01"); // the server's, without reopening
+  Element.prototype.scrollIntoView = realScroll;
+  expect(bodies).toEqual([{ text: "hi", note: "Ideas" }]);
+  expect(opened()?.querySelector("pre")?.textContent).toBe("- 2026-11-05 09:07 hi\n");
+  // Only the capture scrolled, to the new last line: opening the note scrolls it by focusing it.
+  const pre = opened()?.querySelector("pre");
+  expect(scrolled.map(([el, arg]) => [el === pre, arg])).toEqual([[true, { block: "end" }]]);
+  expect(backlinks()?.textContent).toBe("Backlinks2026-11-022026-11-01"); // the server's, without reopening
   expect(noteText()).toBe(today.text);
   expect(input().value).toBe("");
   expect(document.activeElement).toBe(input()); // the next thought, even one starting with n, is typed

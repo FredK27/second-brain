@@ -76,8 +76,8 @@ export function createApp(db: Database, notesDir: string): Hono {
   });
 
   // Appends one thought to the note named `note`, or to today's daily note when there is none, and
-  // answers with that note as saved and its backlinks, as GET /api/notes/:id does, so a link the
-  // thought adds shows at once; when the backlinks can't be read, the answer has none. The note must
+  // answers with that note as saved and its backlinks, as GET /api/notes/:id does, so the panel shows
+  // them as they are on disk; when the backlinks can't be read, the answer has none. The note must
   // exist: a capture never creates a titled note.
   app.post("/api/captures", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { text?: unknown; note?: unknown } | null;

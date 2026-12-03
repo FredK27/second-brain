@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
@@ -55,6 +55,17 @@ export function App() {
       .catch((err: Error) => setError(`Could not load today's note: ${err.message}`));
   }, []);
 
+
+  // A capture into the open note is the only thing that changes its text while it stays open: then
+  // the new last line is scrolled into view. Scrolling never moves focus, so it stays in the capture box.
+  const shown = useRef<{ note: string; text: string } | null>(null);
+  useLayoutEffect(() => {
+    const note = opened?.ok ? { note: opened.note.note, text: opened.note.text } : null;
+    if (note && shown.current?.note === note.note && shown.current.text !== note.text) {
+      openedBox.current?.querySelector("pre")?.scrollIntoView({ block: "end" });
+    }
+    shown.current = note;
+  }, [opened]);
 
   useEffect(() => {
     void fetchResurfaced().then(setOld);

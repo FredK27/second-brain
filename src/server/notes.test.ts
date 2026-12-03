@@ -82,9 +82,21 @@ test("a capture into an older daily note carries its local date; one into today'
     expect(readFileSync(join(notesDir, "2026-11-01.md"), "utf8")).toBe("# 2026-11-01\n\n- 2026-11-05 23:30 later\n");
     expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 23:30 now\n");
   } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
+    // bun test's zone is UTC even when TZ is unset, and deleting TZ would leave New York in effect.
+    process.env.TZ = zone ?? "UTC";
   }
+});
+
+test("a capture into a note that doesn't end with a newline starts on its own line, keeping the text", () => {
+  writeNote("Ideas.md", "# Ideas\n\n- typed by hand");
+  expect(appendCapture(notesDir, "next", now, "Ideas")?.text).toBe("# Ideas\n\n- typed by hand\n- 2026-11-05 09:07 next\n");
+  expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe("# Ideas\n\n- typed by hand\n- 2026-11-05 09:07 next\n");
+});
+
+test("a note that links to itself is not its own backlink", () => {
+  writeNote("Ideas.md", "# Ideas\n\n- see [[ideas]]\n");
+  writeNote("Other.md", "# Other\n\n- see [[Ideas]]\n");
+  expect(backlinks(notesDir, "Ideas")).toEqual(["Other"]);
 });
 
 test("a capture into a note that does not exist throws and creates nothing", () => {

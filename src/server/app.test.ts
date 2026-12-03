@@ -99,11 +99,12 @@ test("a capture into an open note appends to its file, records one event, and it
   expect(bob.backlinks).toContain("Ideas");
 });
 
-test("a capture answers the note's backlinks as they are after it, so a link it adds shows at once", async () => {
+test("a capture answers the note's backlinks as they are on disk, never the note itself", async () => {
   mkdirSync(notesDir, { recursive: true });
   writeFileSync(join(notesDir, "Ideas.md"), "# Ideas\n\n");
+  writeFileSync(join(notesDir, "Other.md"), "# Other\n\n- see [[Ideas]]\n");
   const res = await capture(createApp(db, notesDir), "see [[Ideas]]", "Ideas");
-  expect(((await res.json()) as { backlinks: string[] }).backlinks).toEqual(["Ideas"]);
+  expect(((await res.json()) as { backlinks: string[] }).backlinks).toEqual(["Other"]);
 });
 
 // chmod can't make a file unreadable on Windows, so this runs where it can.
