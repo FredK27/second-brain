@@ -77,7 +77,8 @@ export function createApp(db: Database, notesDir: string): Hono {
 
   // Appends one thought to the note named `note`, or to today's daily note when there is none, and
   // answers with that note as saved and its backlinks, as GET /api/notes/:id does, so a link the
-  // thought adds shows at once. The note must exist: a capture never creates a titled note.
+  // thought adds shows at once; when the backlinks can't be read, the answer has none. The note must
+  // exist: a capture never creates a titled note.
   app.post("/api/captures", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { text?: unknown; note?: unknown } | null;
     if (typeof body?.text !== "string" || (body.note !== undefined && typeof body.note !== "string")) {
@@ -87,21 +88,27 @@ export function createApp(db: Database, notesDir: string): Hono {
     const now = new Date();
     let note;
     try {
-      const saved = appendCapture(notesDir, body.text, now, body.note);
-      note = saved && { ...saved, backlinks: backlinks(notesDir, saved.note) };
+      note = appendCapture(notesDir, body.text, now, body.note);
     } catch (err) {
       console.error("capture failed:", err);
       return c.json({ error: `Could not save: ${(err as Error).message}` }, 500);
     }
     if (!note) return c.json({ error: "Nothing to save" }, 400);
 
-    // The thought is saved. A failed event is logged, not reported, so a retry never duplicates it.
+    // The thought is saved. A failed event or backlinks read is logged, not reported, so a retry
+    // never duplicates it.
     try {
       recordEvent(db, "note_captured", { note: note.note, day: localDate(now) });
     } catch (err) {
       console.error("recording note_captured failed:", err);
     }
-    return c.json(note, 201);
+    let links: string[] | undefined;
+    try {
+      links = backlinks(notesDir, note.note);
+    } catch (err) {
+      console.error("reading backlinks after a capture failed:", err);
+    }
+    return c.json({ ...note, backlinks: links }, 201); // JSON leaves `backlinks` out when unread
   });
 
   return app;

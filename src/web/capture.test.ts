@@ -112,6 +112,14 @@ test("a save into the open note posts its id and shows the server's note and bac
   expect(state.text).toBe("");
 });
 
+test("a save whose answer has no backlinks keeps the open note's", async () => {
+  const { state, box } = screen("hi");
+  state.opened = opened("Ideas");
+  const { backlinks: _, ...unread } = ideas;
+  await createCapture(box, fakeFetch(() => Promise.resolve(Response.json(unread, { status: 201 }))).fn)("hi", "Ideas");
+  expect(state.opened).toEqual({ ok: true, note: { ...unread, backlinks: ["2026-11-01"] } });
+});
+
 test("a save into the open note leaves alone a different note opened while it was saving", async () => {
   const { state, box } = screen("hi");
   state.opened = opened("Ideas");

@@ -21,8 +21,11 @@ export function isCaptureKey(e: KeyLike): boolean {
   return !["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "");
 }
 
-/** A saved capture answers the note written to, with its backlinks, as opening it does. */
-export type CaptureResult = { ok: true; note: Note } | { ok: false; error: string };
+/**
+ * A saved capture answers the note written to with its backlinks, as opening it does, or without
+ * them when the server could not read them.
+ */
+export type CaptureResult = { ok: true; note: NoteFile & { backlinks?: string[] } } | { ok: false; error: string };
 
 /**
  * Sends one capture into the note `into` names, or into today's daily note without one. On failure
@@ -41,10 +44,11 @@ export async function submitCapture(text: string, into?: string, fetchFn: typeof
     return { ok: false, error: `Could not reach the app: ${(err as Error).message}` };
   }
   const body = (await res.json().catch(() => null)) as (Note & { error?: string }) | null;
-  if (!res.ok || typeof body?.note !== "string" || typeof body.text !== "string" || !Array.isArray(body.backlinks)) {
+  if (!res.ok || typeof body?.note !== "string" || typeof body.text !== "string") {
     return { ok: false, error: body?.error ?? `Could not save: ${res.status} ${res.statusText}` };
   }
-  return { ok: true, note: { note: body.note, text: body.text, backlinks: body.backlinks } };
+  const backlinks = Array.isArray(body.backlinks) ? body.backlinks : undefined;
+  return { ok: true, note: { note: body.note, text: body.text, backlinks } };
 }
 
 /** The screen state a save updates: React's setters, so text updates see the box as it is now. */
@@ -72,13 +76,14 @@ export function createCapture(
     const result = await submitCapture(text, into, fetchFn);
     saving = false;
     if (!result.ok) return box.setError(result.error);
-    // The server's copy of the note and its backlinks, never one taken before the request. Views are
-    // matched by id, so a note opened while the save was in flight is left alone.
+    // The server's copy of the note and its backlinks, never one taken before the request; without
+    // backlinks in the answer, the open's stay. Views are matched by id, so a note opened while the
+    // save was in flight is left alone.
     const saved = result.note;
     if (into === undefined) box.setToday(() => saved); // also rolls over to a new day at midnight
     else {
       box.setToday((today) => (today?.note === saved.note ? saved : today));
-      box.setOpened((o) => (o?.ok && o.note.note === saved.note ? { ok: true, note: saved } : o));
+      box.setOpened((o) => (o?.ok && o.note.note === saved.note ? { ok: true, note: { ...saved, backlinks: saved.backlinks ?? o.note.backlinks } } : o));
     }
     box.setText((current) => (current === text ? "" : current));
     box.setError("");

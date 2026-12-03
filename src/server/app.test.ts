@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -104,6 +104,26 @@ test("a capture answers the note's backlinks as they are after it, so a link it 
   writeFileSync(join(notesDir, "Ideas.md"), "# Ideas\n\n");
   const res = await capture(createApp(db, notesDir), "see [[Ideas]]", "Ideas");
   expect(((await res.json()) as { backlinks: string[] }).backlinks).toEqual(["Ideas"]);
+});
+
+// chmod can't make a file unreadable on Windows, so this runs where it can.
+test.skipIf(process.platform === "win32")("a capture whose backlinks can't be read is still saved once and answered as saved", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  const locked = join(notesDir, "Locked.md");
+  writeFileSync(locked, "# Locked\n\n");
+  chmodSync(locked, 0o000);
+  try {
+    const res = await capture(createApp(db, notesDir), "hi");
+    expect(res.status).toBe(201);
+    const saved = (await res.json()) as { text: string; backlinks?: string[] };
+    expect(saved.backlinks).toBeUndefined();
+    const today = readFileSync(join(notesDir, `${localDate(new Date())}.md`), "utf8");
+    expect(today).toBe(saved.text);
+    expect(today.match(/ hi\n/g)).toHaveLength(1);
+    expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
+  } finally {
+    chmodSync(locked, 0o644);
+  }
 });
 
 test("a capture into a note that does not exist fails: no file, no event", async () => {

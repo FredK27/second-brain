@@ -31,7 +31,7 @@
   - A titled note (Phase 4) is `<Title>.md`, with characters that are invalid in file names on Windows, macOS or Linux replaced by `-`. It starts with `# <Title>`.
   - Search reads the note files on every query (no index): a note's id is its file name without `.md`, and a line matches when it contains the word, ignoring case. About 10 ms for 1,000 notes. Anything that lists notes reads the files that exist, never the today-note reader.
   - A link is `[[Title]]` on one line; it names the note whose id is its title under the file-name rule above, ignoring letter case (macOS and Windows treat `Bob Smith.md` and `bob smith.md` as one file, so the app does everywhere). A titled note is created only by following a link to it.
-  - Backlinks read the note files on every open and every capture, as search does (no links table): a note's backlinks are the notes with a link naming it, newest first. A capture answers the note written to with its backlinks, so a link it adds shows at once.
+  - Backlinks read the note files on every open and every capture, as search does (no links table): a note's backlinks are the notes with a link naming it, newest first. A capture answers the note written to with its backlinks, so a link it adds shows at once; when they can't be read, the capture is still answered as saved, without them, and the open note keeps the ones it has.
   - A note's created date: the date in a daily note's name. Titled notes have none recorded yet, so they are never old.
 - **SQLite at `<DATA_DIR>/app.db`**, created on first start, never committed. Holds:
   - Events: `note_captured` (the id of the note written to and the local date) and `old_note_opened` (the note's id and the local date). `bun run stats` reads only these.
