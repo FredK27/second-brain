@@ -7,9 +7,13 @@ test("the day's old notes come from the server", async () => {
   const urls: string[] = [];
   const fetchFn = fake(async (url) => {
     urls.push(url);
-    return Response.json(["2026-10-01", "2026-10-09", "2026-10-15"]);
+    return Response.json({ notes: ["2026-10-01", "2026-10-09", "2026-10-15"], unreadable: [] });
   });
-  expect(await fetchResurfaced(fetchFn)).toEqual({ ok: true, notes: ["2026-10-01", "2026-10-09", "2026-10-15"] });
+  expect(await fetchResurfaced(fetchFn)).toEqual({
+    ok: true,
+    notes: ["2026-10-01", "2026-10-09", "2026-10-15"],
+    unreadable: [],
+  });
   expect(urls).toEqual(["/api/resurfaced"]);
 });
 
@@ -44,7 +48,7 @@ async function inZone(zone: string, body: () => Promise<void>) {
 test("old notes load once per local day, and again after local midnight, not UTC's", async () => {
   await inZone("America/New_York", async () => {
     let notes = ["2026-10-01", "2026-10-09", "2026-10-15"];
-    const s = server(() => Response.json(notes));
+    const s = server(() => Response.json({ notes, unreadable: [] }));
     let at = new Date("2026-11-01T23:30:00-05:00"); // local Nov 1, already Nov 2 in UTC
     const shown: ResurfaceView[] = [];
     const refresh = createResurface((v) => shown.push(v), s.fetchFn, () => at);
@@ -58,14 +62,14 @@ test("old notes load once per local day, and again after local midnight, not UTC
     await refresh();
     expect(s.gets).toBe(2);
     expect(shown).toEqual([
-      { ok: true, notes: ["2026-10-01", "2026-10-09", "2026-10-15"] },
-      { ok: true, notes: ["2026-10-02", "2026-10-10", "2026-10-16"] },
+      { ok: true, notes: ["2026-10-01", "2026-10-09", "2026-10-15"], unreadable: [] },
+      { ok: true, notes: ["2026-10-02", "2026-10-10", "2026-10-16"], unreadable: [] },
     ]);
   });
 });
 
 test("two refreshes on the same day before the first answers make one request", async () => {
-  const s = server(() => Response.json(["2026-10-01"]));
+  const s = server(() => Response.json({ notes: ["2026-10-01"], unreadable: [] }));
   const refresh = createResurface(() => {}, s.fetchFn);
   await Promise.all([refresh(), refresh()]);
   expect(s.gets).toBe(1);

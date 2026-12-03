@@ -161,6 +161,14 @@ test.skipIf(!chmodWorks)("one note file that can't be read leaves search, openin
     const opened = await app.request("/api/notes/Locked");
     expect(opened.status).toBe(500);
     expect(await opened.json()).toEqual({ error: "Could not open “Locked”: it could not be read." });
+    // The home screen's old notes skip it too, naming the note and never a path; the log has the file.
+    logged.mockClear();
+    const old = await app.request("/api/resurfaced");
+    expect(old.status).toBe(200);
+    const oldBody = (await old.json()) as { notes: string[]; unreadable: string[] };
+    expect(oldBody.unreadable).toEqual(["Locked"]);
+    expect(JSON.stringify(oldBody)).not.toContain(notesDir);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("Locked.md"), expect.objectContaining({ code: "EACCES" }));
   } finally {
     logged.mockRestore();
     chmodSync(locked, 0o644);
@@ -449,7 +457,8 @@ test("the home screen's old notes are 3 notes older than 7 days, and seeing them
   writeDaily(7, "- 09:00 recent");
   const res = await app.request("/api/resurfaced");
   expect(res.status).toBe(200);
-  const picked = (await res.json()) as string[];
+  const { notes: picked, unreadable } = (await res.json()) as { notes: string[]; unreadable: string[] };
+  expect(unreadable).toEqual([]);
   expect(picked).toHaveLength(3);
   for (const id of picked) expect(old).toContain(id);
   expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
@@ -458,7 +467,9 @@ test("the home screen's old notes are 3 notes older than 7 days, and seeing them
 test("Phase 3 gate: opening a resurfaced note moves today's old_opened", async () => {
   const app = createApp(db, notesDir);
   for (const daysAgo of [8, 10, 15, 20]) writeDaily(daysAgo, "- 09:00 old thought");
-  const [first] = (await (await app.request("/api/resurfaced")).json()) as string[];
+  const {
+    notes: [first],
+  } = (await (await app.request("/api/resurfaced")).json()) as { notes: string[] };
   expect((await app.request(`/api/notes/${first}`)).status).toBe(200);
   expect(openedToday()).toBe(1);
 });

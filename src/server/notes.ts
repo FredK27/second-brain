@@ -312,16 +312,16 @@ export const RESURFACE_COUNT = 3;
  * neighbouring even day's set; then the third note is swapped for the next-ranked one that makes the
  * set differ from both. So every two days in a row differ, and nothing is stored: the list is the same
  * all day and across restarts, and shifts mid-day only when a note file is added or removed. A note
- * file that can't be read is skipped and logged (see readNotes); a folder that can't be listed is
- * thrown to the caller.
+ * file that can't be read is skipped, logged and named in `unreadable` (see readNotes); a folder that
+ * can't be listed is thrown to the caller.
  */
-export function resurface(notesDir: string, now = new Date()): string[] {
-  const { notes } = readNotes(notesDir);
+export function resurface(notesDir: string, now = new Date()): { notes: string[]; unreadable: string[] } {
+  const { notes: read, unreadable } = readNotes(notesDir);
   const ranked = (offset: number) => {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12);
     const date = localDate(day);
     const rank = (id: string) => createHash("sha256").update(`${date}\n${id}`).digest("hex");
-    return notes
+    return read
       .filter((n) => isOld(n, day))
       .map(({ note: id }) => ({ id, rank: rank(id) }))
       .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : a.id < b.id ? -1 : 1))
@@ -329,13 +329,13 @@ export function resurface(notesDir: string, now = new Date()): string[] {
   };
   const today = ranked(0);
   const top = today.slice(0, RESURFACE_COUNT);
-  if ((utcDay(localDate(now)) / DAY_MS) % 2 === 0) return top;
+  if ((utcDay(localDate(now)) / DAY_MS) % 2 === 0) return { notes: top, unreadable };
 
   const setOf = (picked: string[]) => [...picked].sort().join("\n");
   const neighbours = [ranked(-1), ranked(1)].map((r) => setOf(r.slice(0, RESURFACE_COUNT)));
   for (const last of today.slice(RESURFACE_COUNT - 1)) {
     const pick = [...today.slice(0, RESURFACE_COUNT - 1), last];
-    if (!neighbours.includes(setOf(pick))) return pick;
+    if (!neighbours.includes(setOf(pick))) return { notes: pick, unreadable };
   }
-  return top; // too few old notes to differ from both neighbours
+  return { notes: top, unreadable }; // too few old notes to differ from both neighbours
 }

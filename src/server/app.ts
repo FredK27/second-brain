@@ -32,7 +32,8 @@ export function createApp(db: Database, notesDir: string): Hono {
     }
   });
 
-  // The day's old notes for the home screen. Seeing a note is not opening it, so this records nothing.
+  // The day's old notes for the home screen, as { notes, unreadable }; `unreadable` names the notes
+  // skipped because they could not be read. Seeing a note is not opening it, so this records nothing.
   app.get("/api/resurfaced", (c) => {
     try {
       return c.json(resurface(notesDir));

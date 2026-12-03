@@ -18,7 +18,7 @@ let answerCapture: (body: unknown) => Promise<Response>;
 let answerSearch: (url: string) => Promise<Response>;
 let answerOpen: (url: string) => Promise<Response>;
 let answerCreate: (body: unknown) => Promise<Response>;
-let resurfaced: string[] | { error: string };
+let resurfaced: { notes: string[]; unreadable: string[] } | { error: string };
 let todayAnswer: object;
 let resurfacedGets: number;
 const realFetch = globalThis.fetch;
@@ -26,13 +26,13 @@ const realFetch = globalThis.fetch;
 beforeEach(async () => {
   posts = 0;
   resurfacedGets = 0;
-  resurfaced = ["2026-10-01", "2026-10-09", "2026-10-15"];
+  resurfaced = { notes: ["2026-10-01", "2026-10-09", "2026-10-15"], unreadable: [] };
   todayAnswer = today;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === "/api/today") return Response.json(todayAnswer);
     if (url === "/api/resurfaced") {
       resurfacedGets++;
-      return Response.json(resurfaced, { status: Array.isArray(resurfaced) ? 200 : 500 });
+      return Response.json(resurfaced, { status: "error" in resurfaced ? 500 : 200 });
     }
     if (url.startsWith("/api/search")) return answerSearch(url);
     if (url.startsWith("/api/notes/")) return answerOpen(url);
@@ -300,9 +300,9 @@ test("a failed Show more keeps the results and the button, and says why, wrappin
 
 const oldNotes = () => container.querySelector("section[aria-label='Old notes']")!;
 const oldButtons = () => [...oldNotes().querySelectorAll("button")];
-/** Shows the home screen again, as on a reload, with `ids` as the day's old notes. */
-async function reload(ids: string[]) {
-  resurfaced = ids;
+/** Shows the home screen again, as on a reload, with `ids` as the day's old notes and `unreadable` as the notes skipped. */
+async function reload(ids: string[], unreadable: string[] = []) {
+  resurfaced = { notes: ids, unreadable };
   act(() => root.unmount());
   await act(async () => {
     root = createRoot(container);
@@ -334,6 +334,16 @@ test("with fewer than 3 old notes, the home screen shows the ones there are and 
   expect(oldNotes().textContent).toContain("No notes older than 7 days yet.");
 });
 
+test("old notes skipped because they couldn't be read are named under From your notes, beside the ones that show", async () => {
+  await reload(["2026-10-01"], ["Locked"]);
+  expect(oldNotes().querySelector("[role=status]")?.textContent).toBe(
+    "Some notes could not be read, so they are not included: Locked.",
+  );
+  expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-01"]);
+  await reload(["2026-10-01"]);
+  expect(oldNotes().querySelector("[role=status]")).toBeNull();
+});
+
 /** Moves the clock `days` days on and gives the window focus, as when the owner comes back to the tab. */
 async function focusAfter(days: number) {
   setSystemTime(new Date(Date.now() + days * 24 * 60 * 60 * 1000));
@@ -347,7 +357,7 @@ test("left open past midnight, the old notes change to the new day's on focus, a
   expect(resurfacedGets).toBe(1);
   await focusAfter(0);
   expect(resurfacedGets).toBe(1);
-  resurfaced = ["2026-10-02", "2026-10-10", "2026-10-16"];
+  resurfaced = { notes: ["2026-10-02", "2026-10-10", "2026-10-16"], unreadable: [] };
   await focusAfter(1);
   expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-02", "2026-10-10", "2026-10-16"]);
   expect(resurfacedGets).toBe(2);
@@ -355,7 +365,7 @@ test("left open past midnight, the old notes change to the new day's on focus, a
 
 test("left open past midnight in a focused tab, a capture that rolls today's note over shows the new day's old notes", async () => {
   setSystemTime(new Date(Date.now() + 24 * 60 * 60 * 1000)); // no focus event: the tab never lost it
-  resurfaced = ["2026-10-02", "2026-10-10", "2026-10-16"];
+  resurfaced = { notes: ["2026-10-02", "2026-10-10", "2026-10-16"], unreadable: [] };
   answerCapture = async () => Response.json({ note: "2026-11-06", text: "# 2026-11-06\n\n- 00:10 hi\n", backlinks: [] }, { status: 201 });
   await type("hi");
   await press("Enter", input());
