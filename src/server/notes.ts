@@ -49,8 +49,9 @@ export function readToday(notesDir: string, now = new Date()): Note & { unreadab
  * note, so the day a thought was captured is never lost. A note whose text doesn't end with a
  * newline (after a hand edit, say) gets one before the line, so the capture never joins its last
  * line; the existing text is never changed. Captures are one line: newlines become spaces.
- * Returns the note written to, or null, saving nothing, when there is no text. Write errors are
- * thrown to the caller.
+ * Returns the note written to, or null, saving nothing, when there is no text. A note file that
+ * can't be read fails the capture before anything is written, with an error naming only the note
+ * (the log has the file and error). Write errors are thrown to the caller.
  */
 export function appendCapture(notesDir: string, raw: string, now = new Date(), into?: string): Note | null {
   const text = raw.replace(/\r?\n/g, " ").trim();
@@ -72,7 +73,8 @@ export function appendCapture(notesDir: string, raw: string, now = new Date(), i
   }
   const stamp = note === today ? localTime(now) : `${today} ${localTime(now)}`;
   const path = join(notesDir, `${note}.md`);
-  const before = readFileSync(path, "utf8");
+  const before = readNoteFile(notesDir, note);
+  if (before === null) throw new Error(`“${note}” could not be read`);
   const added = `${before === "" || before.endsWith("\n") ? "" : "\n"}- ${stamp} ${text}\n`;
   appendFileSync(path, added);
   return { note, text: before + added };
