@@ -125,21 +125,26 @@ test("search finds every note containing the word, with its matching lines, igno
   writeNote("2026-11-03.md", "# 2026-11-03\r\n\r\n- 10:00 no match here\r\n");
   writeNote("2026-11-04.md", "# 2026-11-04\n\n- 09:00 category theory\n- 09:30 CAT nap\n");
   writeNote("cat.txt", "cat cat cat");
-  expect(searchNotes(notesDir, " cat ")).toEqual([
-    { note: "2026-11-04", lines: ["- 09:00 category theory", "- 09:30 CAT nap"] },
-    { note: "2026-11-01", lines: ["- 08:00 fed the Cat"] },
-  ]);
+  expect(searchNotes(notesDir, " cat ")).toEqual({
+    total: 2,
+    hits: [
+      { note: "2026-11-04", lines: ["- 09:00 category theory", "- 09:30 CAT nap"] },
+      { note: "2026-11-01", lines: ["- 08:00 fed the Cat"] },
+    ],
+    more: false,
+  });
 });
 
 test("a word in no note finds nothing, and so does an empty query", () => {
   writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 coffee\n");
-  expect(searchNotes(notesDir, "zebra")).toEqual([]);
-  expect(searchNotes(notesDir, "")).toEqual([]);
-  expect(searchNotes(notesDir, "  \t ")).toEqual([]);
+  const none = { total: 0, hits: [], more: false };
+  expect(searchNotes(notesDir, "zebra")).toEqual(none);
+  expect(searchNotes(notesDir, "")).toEqual(none);
+  expect(searchNotes(notesDir, "  \t ")).toEqual(none);
 });
 
 test("search with no notes folder finds nothing and does not create it", () => {
-  expect(searchNotes(notesDir, "cat")).toEqual([]);
+  expect(searchNotes(notesDir, "cat")).toEqual({ total: 0, hits: [], more: false });
   expect(existsSync(notesDir)).toBe(false);
 });
 
@@ -148,10 +153,43 @@ test("a day with no file is not a note: its bare heading is never found", () => 
   // The real today, as searchNotes has no clock: a search that read today's note would find its heading.
   const today = localDate(new Date());
   expect(readToday(notesDir).text).toContain(today);
-  expect(searchNotes(notesDir, today)).toEqual([]);
+  expect(searchNotes(notesDir, today).total).toBe(0);
 });
 
-test("search over 1,000 notes finds exactly the notes with the word, within half a second", () => {
+/** Writes a daily note for each day of November–December 2026 from `first`, `count` days, containing `text`. */
+const writeDays = (first: number, count: number, text: string) => {
+  const ids: string[] = [];
+  for (let d = first; d < first + count; d++) {
+    const id = localDate(new Date(2026, 10, d));
+    writeNote(`${id}.md`, `# ${id}\n\n- 09:00 ${text}\n`);
+    ids.push(id);
+  }
+  return ids;
+};
+
+test("search answers 20 hits a page, newest first, with the total; the id of the last hit shown asks for the next page", () => {
+  const matching = writeDays(1, 45, "cat nap");
+  writeDays(46, 5, "dog walk");
+  writeNote("Pets.md", "# Pets\n\n- the cat\n"); // a titled note sorts before dates, as everywhere
+  const newestFirst = ["Pets", ...matching.reverse()];
+
+  const pages = [];
+  let before: string | undefined;
+  do {
+    const page = searchNotes(notesDir, "cat", before);
+    expect(page.total).toBe(46);
+    pages.push(page);
+    before = page.hits.at(-1)?.note;
+  } while (pages.at(-1)!.more);
+  expect(pages.map((p) => [p.hits.length, p.more])).toEqual([
+    [20, true],
+    [20, true],
+    [6, false],
+  ]);
+  expect(pages.flatMap((p) => p.hits.map((h) => h.note))).toEqual(newestFirst);
+});
+
+test("search over 1,000 notes finds exactly the notes with the word, and one page of a broad word, within half a second", () => {
   mkdirSync(notesDir, { recursive: true });
   const expected = [];
   for (let i = 0; i < 1000; i++) {
@@ -161,13 +199,22 @@ test("search over 1,000 notes finds exactly the notes with the word, within half
       lines[5] = "- 09:05 the word is marmalade";
       expected.unshift({ note: name, lines: [lines[5]] });
     }
+    if (i < 858) lines[9] = "- 09:09 more coffee";
     writeFileSync(join(notesDir, `${name}.md`), `# ${name}\n\n${lines.join("\n")}\n`);
   }
-  const start = performance.now();
-  const hits = searchNotes(notesDir, "marmalade");
-  const ms = performance.now() - start;
-  expect(hits).toEqual(expected);
-  expect(hits).toHaveLength(5);
+  let start = performance.now();
+  const narrow = searchNotes(notesDir, "marmalade");
+  let ms = performance.now() - start;
+  expect(narrow).toEqual({ total: 5, hits: expected, more: false });
+  expect(ms).toBeLessThan(500);
+
+  start = performance.now();
+  const broad = searchNotes(notesDir, "coffee");
+  ms = performance.now() - start;
+  expect(broad.total).toBe(858);
+  expect(broad.hits).toHaveLength(20);
+  expect(broad.hits[0]!.note).toBe("note-0857");
+  expect(broad.more).toBe(true);
   expect(ms).toBeLessThan(500);
 });
 

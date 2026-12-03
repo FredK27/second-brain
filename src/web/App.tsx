@@ -4,7 +4,7 @@ import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, createResurface, resurfaceMessage } from "./resurface";
-import { type SearchView, createSearch } from "./search";
+import { type SearchView, countMessage, createSearch } from "./search";
 
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
@@ -23,7 +23,8 @@ export function App() {
   const into = opened?.ok ? opened.note.note : undefined;
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<SearchView | null>(null);
-  const search = useMemo(() => createSearch(setFound), []);
+  // flushSync renders an added page before Show more moves focus into it.
+  const { search, more } = useMemo(() => createSearch((update) => flushSync(() => setFound(update))), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
   const refreshOld = useMemo(() => createResurface(setOld), []);
   const openedBox = useRef<HTMLDivElement>(null);
@@ -47,6 +48,14 @@ export function App() {
     const opener = [...(results.current?.querySelectorAll("button") ?? [])].find((b) => b.textContent === id);
     (opener ?? searchBox.current)?.focus();
     setOpened(null);
+  };
+
+  // Show more adds the next page and moves focus to its first result, where the keyboard reads on.
+  // When it fails, focus stays on Show more, so pressing it again retries.
+  const showMore = async (view: SearchView & { ok: true }) => {
+    const shown = view.hits.length;
+    if (!(await more(view))) return;
+    (results.current?.querySelectorAll(":scope > li > button")[shown] as HTMLElement | undefined)?.focus();
   };
 
   useEffect(() => {
@@ -191,7 +200,7 @@ export function App() {
           {found.error}
         </p>
       )}
-      {found?.ok && found.hits.length === 0 && <p style={{ overflowWrap: "anywhere" }}>No notes contain “{found.query.trim()}”.</p>}
+      {found?.ok && <p style={{ overflowWrap: "anywhere" }}>{countMessage(found.total, found.query)}</p>}
       {found?.ok && found.hits.length > 0 && (
         <ul ref={results} aria-label="Search results" style={{ listStyle: "none", padding: 0 }}>
           {found.hits.map((hit) => (
@@ -207,6 +216,17 @@ export function App() {
             </li>
           ))}
         </ul>
+      )}
+      {found?.ok && found.moreError && (
+        <p role="alert" style={alertStyle}>
+          {found.moreError}
+        </p>
+      )}
+      {/* Outside the results list: Close finds the result that opened a note by its text in that list. */}
+      {found?.ok && found.more && (
+        <button type="button" onClick={() => void showMore(found)}>
+          Show more
+        </button>
       )}
     </main>
   );

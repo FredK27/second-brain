@@ -11,10 +11,12 @@ export function createApp(db: Database, notesDir: string): Hono {
 
   app.get("/api/today", (c) => c.json(readToday(notesDir)));
 
-  // Every note containing the word in `q`, with its matching lines. No match, or no `q`, is [].
+  // One page of the notes containing the word in `q`, newest first, with their matching lines, as
+  // { total, hits, more }; `before` (the id of the last hit shown) asks for the next page. No match,
+  // or no `q`, has no hits.
   app.get("/api/search", (c) => {
     try {
-      return c.json(searchNotes(notesDir, c.req.query("q") ?? ""));
+      return c.json(searchNotes(notesDir, c.req.query("q") ?? "", c.req.query("before") || undefined));
     } catch (err) {
       console.error("search failed:", err);
       return c.json({ error: `Could not search: ${(err as Error).message}` }, 500);
