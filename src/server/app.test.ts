@@ -285,9 +285,16 @@ test("a note that can't be created fails without a path, logging the error", asy
   expect(readFileSync(notesDir, "utf8")).toBe("not a folder");
 });
 
-test("a capture into a note that does not exist answers 404 naming it: no file, no event", async () => {
+test("a capture into a note that does not exist answers 404 naming it: no file, no event, no error logged", async () => {
   const app = createApp(db, notesDir);
-  const res = await capture(app, "lost?", "Gone");
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  let res;
+  try {
+    res = await capture(app, "lost?", "Gone");
+    expect(logged).not.toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
+  }
   expect(res.status).toBe(404);
   expect(await res.json()).toEqual({ error: "Could not save: No note named “Gone”" });
   expect(() => readdirSync(notesDir)).toThrow();

@@ -3,13 +3,16 @@ import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
 import { appendCapture, MissingNoteError, NoteError, backlinks, ensureTitledNote, isOld, localDate, type Note, readNote, readToday, resurface, searchNotes } from "./notes";
 
-// Answers a request that failed with 500, or 404 when the error says the note named does not
-// exist (a MissingNoteError). The log has the error, path and all; the answer says
-// `what` failed and why: the error's own words when it is a NoteError (they name only a note), else
-// `reason`. Never a file-system message, which can hold a path on disk.
+// Answers a request that failed with 500 and logs the error, path and all; or, when the error says
+// the note named does not exist (a MissingNoteError), with 404 and no log: that is the caller's
+// mistake, not a failure. The answer says `what` failed and why: the error's own words when it is a
+// NoteError (they name only a note), else `reason`. Never a file-system message, which can hold a
+// path on disk.
 function failed(c: Context, log: string, what: string, reason: string, err: unknown) {
+  const error = `${what}: ${err instanceof NoteError ? err.message : reason}`;
+  if (err instanceof MissingNoteError) return c.json({ error }, 404);
   console.error(`${log} failed:`, err);
-  return c.json({ error: `${what}: ${err instanceof NoteError ? err.message : reason}` }, err instanceof MissingNoteError ? 404 : 500);
+  return c.json({ error }, 500);
 }
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
