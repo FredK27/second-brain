@@ -183,7 +183,7 @@ export function App() {
         <ul ref={results} aria-label="Search results" style={{ listStyle: "none", padding: 0 }}>
           {found.hits.map((hit) => (
             <li key={hit.note} style={{ marginTop: "0.75rem" }}>
-              <button type="button" onClick={() => void open(hit.note)} style={linkButton}>
+              <button type="button" onClick={() => void open(hit.note)} style={{ ...linkButton, overflowWrap: "anywhere" }}>
                 {hit.note}
               </button>
               {hit.lines.map((line, i) => (
