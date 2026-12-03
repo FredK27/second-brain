@@ -149,6 +149,11 @@ export function App() {
               ))}
             </ul>
             {resurfaceMessage(old.notes.length) && <p>{resurfaceMessage(old.notes.length)}</p>}
+            {unreadableMessage(old.unreadable) && (
+              <p role="status" style={{ overflowWrap: "anywhere" }}>
+                {unreadableMessage(old.unreadable)}
+              </p>
+            )}
           </>
         )}
       </section>

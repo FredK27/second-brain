@@ -3,8 +3,11 @@
 /** How many old notes the server picks a day: the same number as RESURFACE_COUNT in src/server/notes.ts. */
 const RESURFACE_COUNT = 3;
 
-/** What the screen shows for the day's old notes: their ids, or why they could not be loaded. */
-export type ResurfaceView = { ok: true; notes: string[] } | { ok: false; error: string };
+/**
+ * What the screen shows for the day's old notes: their ids and the notes skipped because they could
+ * not be read, or why they could not be loaded.
+ */
+export type ResurfaceView = { ok: true; notes: string[]; unreadable: string[] } | { ok: false; error: string };
 
 /** Asks the server for the day's old notes. Seeing them counts nothing; opening one goes through `open`. */
 export async function fetchResurfaced(fetchFn: typeof fetch = fetch): Promise<ResurfaceView> {
@@ -14,12 +17,12 @@ export async function fetchResurfaced(fetchFn: typeof fetch = fetch): Promise<Re
   } catch (err) {
     return { ok: false, error: `Could not reach the app: ${(err as Error).message}` };
   }
-  const body = (await res.json().catch(() => null)) as string[] | { error?: string } | null;
-  if (!res.ok || !Array.isArray(body)) {
-    const error = (body as { error?: string } | null)?.error;
-    return { ok: false, error: error ?? `Could not load old notes: ${res.status} ${res.statusText}` };
+  const body = (await res.json().catch(() => null)) as { notes?: string[]; unreadable?: string[]; error?: string } | null;
+  if (!res.ok || !Array.isArray(body?.notes)) {
+    return { ok: false, error: body?.error ?? `Could not load old notes: ${res.status} ${res.statusText}` };
   }
-  return { ok: true, notes: body };
+  const unreadable = Array.isArray(body.unreadable) ? body.unreadable : [];
+  return { ok: true, notes: body.notes, unreadable };
 }
 
 /**

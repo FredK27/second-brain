@@ -327,7 +327,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
         unreadable: ["Locked"],
       });
       expect(backlinks(notesDir, "Some Title")).toEqual({ backlinks: ["2026-11-01"], unreadable: ["Locked"] });
-      expect(resurface(notesDir, new Date(2026, 11, 1))).toEqual(["2026-11-01"]);
+      expect(resurface(notesDir, new Date(2026, 11, 1))).toEqual({ notes: ["2026-11-01"], unreadable: ["Locked"] });
       expect(logged).toHaveBeenCalledWith(
         expect.stringContaining("Locked.md"),
         expect.objectContaining({ code: "EACCES" }),
@@ -409,7 +409,7 @@ const oldFive = ["2026-10-01", "2026-10-09", "2026-10-15", "2026-10-20", "2026-1
 
 test("resurface picks exactly 3 notes older than 7 days", () => {
   writeNotes(notesDir, [...oldFive, "2026-10-29", "2026-11-05", "Ideas"]);
-  const picked = resurface(notesDir, now);
+  const picked = resurface(notesDir, now).notes;
   expect(picked).toHaveLength(3);
   expect(new Set(picked).size).toBe(3);
   for (const id of picked) expect(oldFive).toContain(id);
@@ -419,29 +419,29 @@ test("resurface picks old titled notes, never undated ones or ones 7 days old", 
   writeNotes(notesDir, ["2026-10-01", "Undated"]); // "Undated" has only its heading
   writeFileSync(join(notesDir, "Plans.md"), "# Plans\n\nCreated 2026-10-28\n\n"); // 8 days before now
   writeFileSync(join(notesDir, "Recent.md"), "# Recent\n\nCreated 2026-10-29\n\n"); // 7 days
-  expect(resurface(notesDir, now).sort()).toEqual(["2026-10-01", "Plans"]);
+  expect(resurface(notesDir, now).notes.sort()).toEqual(["2026-10-01", "Plans"]);
 });
 
 test("resurface with fewer than 3 old notes picks the ones there are", () => {
-  expect(resurface(notesDir, now)).toEqual([]);
+  expect(resurface(notesDir, now).notes).toEqual([]);
   writeNotes(notesDir, ["2026-10-01", "2026-10-09", "2026-11-01"]);
-  expect(resurface(notesDir, now).sort()).toEqual(["2026-10-01", "2026-10-09"]);
+  expect(resurface(notesDir, now).notes.sort()).toEqual(["2026-10-01", "2026-10-09"]);
 });
 
 test("resurface picks the same notes all day, whatever order the files were made in", () => {
   writeNotes(notesDir, oldFive);
-  const morning = resurface(notesDir, new Date(2026, 10, 5, 8, 0));
-  expect(resurface(notesDir, new Date(2026, 10, 5, 23, 59))).toEqual(morning);
+  const morning = resurface(notesDir, new Date(2026, 10, 5, 8, 0)).notes;
+  expect(resurface(notesDir, new Date(2026, 10, 5, 23, 59)).notes).toEqual(morning);
   const restarted = join(root, "restarted");
   writeNotes(restarted, [...oldFive].reverse());
-  expect(resurface(restarted, new Date(2026, 10, 5, 12, 0))).toEqual(morning);
+  expect(resurface(restarted, new Date(2026, 10, 5, 12, 0)).notes).toEqual(morning);
 });
 
 /** Asserts that for `days` days from `start`, each day's 3 notes differ, as a set, from the day before's. */
 const expectEachDayDiffers = (start: Date, days: number) => {
   let before: string[] | null = null;
   for (let i = 0; i < days; i++) {
-    const picked = resurface(notesDir, new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 9)).sort();
+    const picked = resurface(notesDir, new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 9)).notes.sort();
     expect(picked).toHaveLength(3);
     if (before) expect(picked).not.toEqual(before);
     before = picked;
@@ -455,7 +455,7 @@ test("resurface picks the same notes all through a local day outside UTC", () =>
   process.env.TZ = "America/New_York";
   try {
     writeNotes(notesDir, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"]);
-    expect(resurface(notesDir, new Date(2026, 11, 24, 23, 59))).toEqual(resurface(notesDir, new Date(2026, 11, 24, 8)));
+    expect(resurface(notesDir, new Date(2026, 11, 24, 23, 59)).notes).toEqual(resurface(notesDir, new Date(2026, 11, 24, 8)).notes);
   } finally {
     process.env.TZ = zone;
   }
@@ -470,6 +470,6 @@ test("a note that became old today never makes today's pick repeat yesterday's",
   // 2027-05-23 becomes old on 2027-05-31. Yesterday's pick is checked among yesterday's old notes:
   // checked among today's, it would let today repeat it. Fixed by the dates.
   writeNotes(notesDir, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2027-05-23"]);
-  expect(resurface(notesDir, new Date(2027, 4, 30, 9))).toEqual(["2026-10-05", "2026-10-01", "2026-10-02"]);
-  expect(resurface(notesDir, new Date(2027, 4, 31, 9))).toEqual(["2026-10-05", "2026-10-01", "2027-05-23"]);
+  expect(resurface(notesDir, new Date(2027, 4, 30, 9)).notes).toEqual(["2026-10-05", "2026-10-01", "2026-10-02"]);
+  expect(resurface(notesDir, new Date(2027, 4, 31, 9)).notes).toEqual(["2026-10-05", "2026-10-01", "2027-05-23"]);
 });
