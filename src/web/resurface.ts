@@ -22,6 +22,28 @@ export async function fetchResurfaced(fetchFn: typeof fetch = fetch): Promise<Re
   return { ok: true, notes: body };
 }
 
+/**
+ * Returns `refresh()`, which loads the day's old notes into `show` once per local day: on the first
+ * call, and again only when the local date has changed since the last request, so a page left open
+ * past midnight picks up the new day's notes without a reload and without polling. A failed load
+ * shows its error and is not retried that day, as on first load. An answer for a day that is no
+ * longer the current one is dropped.
+ */
+export function createResurface(
+  show: (view: ResurfaceView) => void,
+  fetchFn: typeof fetch = fetch,
+  now: () => Date = () => new Date(),
+): () => Promise<void> {
+  let day: string | null = null;
+  return async () => {
+    const asked = now().toDateString(); // the local calendar day; only compared, never shown or sent
+    if (asked === day) return;
+    day = asked; // taken before the request, so focus and visibilitychange firing together ask once
+    const view = await fetchResurfaced(fetchFn);
+    if (day === asked) show(view);
+  };
+}
+
 /** What to say when the list is short because there are not enough old notes; null when it is full. */
 export function resurfaceMessage(count: number): string | null {
   if (count >= RESURFACE_COUNT) return null;
