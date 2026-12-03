@@ -71,7 +71,8 @@ test("a capture into a note appends to that note, found in any letter case, and 
 test("a capture into an older daily note carries its local date; one into today's daily note does not", () => {
   // bun test runs in UTC, so set a zone where 23:30 local is already the next day in UTC; build the
   // date after setting it.
-  const zone = process.env.TZ;
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
     const late = new Date(2026, 10, 5, 23, 30);
@@ -82,8 +83,7 @@ test("a capture into an older daily note carries its local date; one into today'
     expect(readFileSync(join(notesDir, "2026-11-01.md"), "utf8")).toBe("# 2026-11-01\n\n- 2026-11-05 23:30 later\n");
     expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 23:30 now\n");
   } finally {
-    // bun test's zone is UTC even when TZ is unset, and deleting TZ would leave New York in effect.
-    process.env.TZ = zone ?? "UTC";
+    process.env.TZ = zone;
   }
 });
 
@@ -251,14 +251,14 @@ test("a note is old when it was created more than 7 days before the day it is op
 
 test("a daylight saving change never shifts the 7-day rule", () => {
   // bun test runs in UTC, which has no DST, so use a zone that has one; build the dates after setting it.
-  const zone = process.env.TZ;
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
     expect(isOld("2026-03-02", new Date(2026, 2, 10, 0, 30))).toBe(true); // 8 days across spring forward
     expect(isOld("2026-10-27", new Date(2026, 10, 3, 23, 30))).toBe(false); // 7 days across fall back
   } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
+    process.env.TZ = zone;
   }
 });
 
@@ -315,14 +315,14 @@ const expectEachDayDiffers = (start: Date, days: number) => {
 
 test("resurface picks the same notes all through a local day outside UTC", () => {
   // bun test runs in UTC, where the local day and the UTC day agree; in New York they don't after 19:00.
-  const zone = process.env.TZ;
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
     writeNotes(notesDir, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"]);
     expect(resurface(notesDir, new Date(2026, 11, 24, 23, 59))).toEqual(resurface(notesDir, new Date(2026, 11, 24, 8)));
   } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
+    process.env.TZ = zone;
   }
 });
 
