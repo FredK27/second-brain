@@ -204,11 +204,73 @@ test.skipIf(!chmodWorks)("a notes folder that can't be listed still fails search
   try {
     const { status, body } = await search(createApp(db, notesDir), "cat");
     expect(status).toBe(500);
-    expect((body as { error: string }).error).toStartWith("Could not search");
+    expect(body).toEqual({ error: "Could not search: the notes could not be read." });
+    expect(JSON.stringify(body)).not.toContain(notesDir);
   } finally {
     logged.mockRestore();
     chmodSync(notesDir, 0o755);
   }
+});
+
+test.skipIf(!chmodWorks)("a notes folder that can't be listed fails the old notes without a path", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, "2026-11-01.md"), "# 2026-11-01\n\n- 08:00 cat\n");
+  chmodSync(notesDir, 0o300);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const res = await createApp(db, notesDir).request("/api/resurfaced");
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body).toEqual({ error: "Could not load old notes: the notes could not be read." });
+    expect(JSON.stringify(body)).not.toContain(notesDir);
+    expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+  } finally {
+    logged.mockRestore();
+    chmodSync(notesDir, 0o755);
+  }
+});
+
+test.skipIf(!chmodWorks)("a capture into today's note that can be read but not written fails without a path and writes nothing", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  const id = localDate(new Date());
+  const path = join(notesDir, `${id}.md`);
+  writeFileSync(path, `# ${id}\n\n- 08:00 kept\n`);
+  chmodSync(path, 0o444);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const res = await capture(createApp(db, notesDir), "lost?");
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body).toEqual({ error: "Could not save: the note could not be written." });
+    expect(JSON.stringify(body)).not.toContain(notesDir);
+    expect(JSON.stringify(body)).not.toContain(".md");
+    expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+  } finally {
+    logged.mockRestore();
+    chmodSync(path, 0o644);
+  }
+  expect(readdirSync(notesDir)).toEqual([`${id}.md`]);
+  expect(readFileSync(path, "utf8")).toBe(`# ${id}\n\n- 08:00 kept\n`);
+});
+
+test("a note that can't be created fails without a path, logging the error", async () => {
+  writeFileSync(notesDir, "not a folder"); // the notes folder can't be listed or created
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const res = await createApp(db, notesDir).request("/api/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "T" }),
+    });
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body).toEqual({ error: "Could not create “T”: the notes could not be read or written." });
+    expect(JSON.stringify(body)).not.toContain(notesDir);
+    expect(logged).toHaveBeenCalledWith("create failed:", expect.objectContaining({ message: expect.stringContaining(notesDir) }));
+  } finally {
+    logged.mockRestore();
+  }
+  expect(readFileSync(notesDir, "utf8")).toBe("not a folder");
 });
 
 test("a capture into a note that does not exist fails: no file, no event", async () => {
@@ -237,7 +299,9 @@ test("a save that fails answers with an error and records no event", async () =>
   writeFileSync(notesDir, "not a folder"); // the notes folder can't be created
   const res = await capture(createApp(db, notesDir), "lost?");
   expect(res.status).toBe(500);
-  expect(((await res.json()) as { error: string }).error).toStartWith("Could not save");
+  const body = await res.json();
+  expect(body).toEqual({ error: "Could not save: the note could not be written." });
+  expect(JSON.stringify(body)).not.toContain(notesDir);
   expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
 });
 
