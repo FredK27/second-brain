@@ -132,20 +132,21 @@ test("search finds every note containing the word, with its matching lines, igno
       { note: "2026-11-01", lines: ["- 08:00 fed the Cat"] },
     ],
     more: false,
+    next: null,
     unreadable: [],
   });
 });
 
 test("a word in no note finds nothing, and so does an empty query", () => {
   writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 coffee\n");
-  const none = { total: 0, hits: [], more: false, unreadable: [] };
+  const none = { total: 0, hits: [], more: false, next: null, unreadable: [] };
   expect(searchNotes(notesDir, "zebra")).toEqual(none);
   expect(searchNotes(notesDir, "")).toEqual(none);
   expect(searchNotes(notesDir, "  \t ")).toEqual(none);
 });
 
 test("search with no notes folder finds nothing and does not create it", () => {
-  expect(searchNotes(notesDir, "cat")).toEqual({ total: 0, hits: [], more: false, unreadable: [] });
+  expect(searchNotes(notesDir, "cat")).toEqual({ total: 0, hits: [], more: false, next: null, unreadable: [] });
   expect(existsSync(notesDir)).toBe(false);
 });
 
@@ -168,25 +169,35 @@ const writeDays = (first: number, count: number, text: string) => {
   return ids;
 };
 
-test("search answers 20 hits a page, newest first, with the total; the id of the last hit shown asks for the next page", () => {
-  const matching = writeDays(1, 45, "cat nap");
-  writeDays(46, 5, "dog walk");
-  writeNote("Pets.md", "# Pets\n\n- the cat\n"); // a titled note sorts before dates, as everywhere
-  const newestFirst = ["Pets", ...matching.reverse()];
+test("search and backlinks are newest first by created date, whether a note is daily or titled", () => {
+  writeNote("2026-12-03.md", "# 2026-12-03\n\n- 09:00 ai, see [[Target]]\n");
+  writeNote("AI.md", "# AI\n\nCreated 2026-09-01\n\n- ai [[Target]]\n");
+  writeNote("zeta.md", "# zeta\n\nCreated 2026-01-01\n\n- ai [[Target]]\n");
+  expect(searchNotes(notesDir, "ai").hits.map((h) => h.note)).toEqual(["2026-12-03", "AI", "zeta"]);
+  expect(backlinks(notesDir, "Target").backlinks).toEqual(["2026-12-03", "AI", "zeta"]);
+});
 
-  const pages = [];
-  let before: string | undefined;
-  do {
-    const page = searchNotes(notesDir, "cat", before);
-    expect(page.total).toBe(46);
-    pages.push(page);
-    before = page.hits.at(-1)?.note;
-  } while (pages.at(-1)!.more);
-  expect(pages.map((p) => [p.hits.length, p.more])).toEqual([
-    [20, true],
-    [20, true],
-    [6, false],
+test("search answers 20 hits a page with the total; `next` asks for the page after it, and a capture between pages shifts nothing", () => {
+  const matching = writeDays(1, 45, "cat nap").reverse();
+  writeDays(46, 5, "dog walk");
+  // Pets shares its date with the 20th daily note from the newest, and sorts above it (same date,
+  // then id Z to A), so the first page ends on Pets and the second starts on its same-date daily note.
+  const pairDate = matching[19]!;
+  writeNote("Pets.md", `# Pets\n\nCreated ${pairDate}\n\n- the cat\n`);
+  writeNote("Undated.md", "# Undated\n\n- a cat\n"); // no created date: after every dated note
+  const newestFirst = [...matching.slice(0, 19), "Pets", ...matching.slice(19), "Undated"];
+
+  const pages = [searchNotes(notesDir, "cat")];
+  expect(pages[0]!.next).toBe(`${pairDate}/Pets`);
+  // A capture into a new, newer daily note between pages: it belongs before page one, so it never shows.
+  expect(appendCapture(notesDir, "the cat again", new Date(2026, 11, 25, 9))?.note).toBe("2026-12-25");
+  while (pages.at(-1)!.more) pages.push(searchNotes(notesDir, "cat", pages.at(-1)!.next!));
+  expect(pages.map((p) => [p.hits.length, p.total, p.more, p.next])).toEqual([
+    [20, 47, true, `${pairDate}/Pets`],
+    [20, 48, true, pages[1]!.next],
+    [7, 48, false, null],
   ]);
+  expect(pages[1]!.next).toBe(`${matching[38]}/${matching[38]}`);
   expect(pages.flatMap((p) => p.hits.map((h) => h.note))).toEqual(newestFirst);
 });
 
@@ -206,7 +217,7 @@ test("search over 1,000 notes finds exactly the notes with the word, and one pag
   let start = performance.now();
   const narrow = searchNotes(notesDir, "marmalade");
   let ms = performance.now() - start;
-  expect(narrow).toEqual({ total: 5, hits: expected, more: false, unreadable: [] });
+  expect(narrow).toEqual({ total: 5, hits: expected, more: false, next: null, unreadable: [] });
   expect(ms).toBeLessThan(500);
 
   start = performance.now();
@@ -269,12 +280,12 @@ test("a link to a date finds that daily note; a link can't reach outside the not
   expect(readdirSync(notesDir).sort()).toEqual(["..-x.md", "2026-11-04.md"]);
 });
 
-test("backlinks are every note linking to the note, newest first, by the note's id", () => {
+test("backlinks are every note linking to the note, newest first, with an undated titled note last", () => {
   writeNote("2026-11-01.md", "# 2026-11-01\n\n- 08:00 see [[Some Title]]\n");
   writeNote("2026-11-04.md", "# 2026-11-04\n\n- 09:00 [[Other]]\n");
   writeNote("2026-11-05.md", "# 2026-11-05\n\n- 09:07 read [[ Some Title ]] and [[a/b]]\n");
   writeNote("Plans.md", "# Plans\n\n[[Some Title]]\n");
-  expect(backlinks(notesDir, "Some Title")).toEqual({ backlinks: ["Plans", "2026-11-05", "2026-11-01"], unreadable: [] });
+  expect(backlinks(notesDir, "Some Title")).toEqual({ backlinks: ["2026-11-05", "2026-11-01", "Plans"], unreadable: [] });
   expect(backlinks(notesDir, "a-b")).toEqual({ backlinks: ["2026-11-05"], unreadable: [] });
   expect(backlinks(notesDir, "Nobody")).toEqual({ backlinks: [], unreadable: [] });
 });
@@ -308,9 +319,10 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       expect(searchNotes(notesDir, "cat")).toEqual({
         total: 2,
         more: false,
+        next: null,
         hits: [
-          { note: "Other", lines: ["- cat nap"] },
           { note: "2026-11-01", lines: ["- 08:00 fed the cat, see [[Some Title]]"] },
+          { note: "Other", lines: ["- cat nap"] },
         ],
         unreadable: ["Locked"],
       });

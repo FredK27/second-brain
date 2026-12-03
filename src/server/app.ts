@@ -13,7 +13,7 @@ export function createApp(db: Database, notesDir: string): Hono {
   app.get("/api/today", (c) => c.json(readToday(notesDir)));
 
   // One page of the notes containing the word in `q`, newest first, with their matching lines, as
-  // { total, hits, more, unreadable }; `before` (the id of the last hit shown) asks for the next page,
+  // { total, hits, more, next, unreadable }; `before` (the previous page's `next`) asks for the next page,
   // and `unreadable` names the notes skipped because they could not be read. No match, or no `q`, has
   // no hits. A folder that can't be listed is a 500.
   app.get("/api/search", (c) => {

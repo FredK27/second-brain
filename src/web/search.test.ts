@@ -3,7 +3,7 @@ import { type SearchView, createSearch, fetchSearch } from "./search";
 
 const fake = (fn: (url: string) => Promise<Response>) => fn as unknown as typeof fetch;
 const hits = [{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }];
-const page = { total: 1, hits, more: false, unreadable: [] };
+const page = { total: 1, hits, more: false, next: null, unreadable: [] };
 
 /** A show that applies updates as React's setState does, and keeps every view shown. */
 function screen() {
@@ -21,8 +21,8 @@ test("a search asks the server for the query and shows its page", async () => {
     return Response.json(page);
   });
   expect(await fetchSearch("cat & dog", undefined, fetchFn)).toEqual({ ok: true, ...page });
-  expect(await fetchSearch("cat", "Bob & Co", fetchFn)).toEqual({ ok: true, ...page });
-  expect(urls).toEqual(["/api/search?q=cat%20%26%20dog", "/api/search?q=cat&before=Bob%20%26%20Co"]);
+  expect(await fetchSearch("cat", "2026-11-04/Bob & Co", fetchFn)).toEqual({ ok: true, ...page });
+  expect(urls).toEqual(["/api/search?q=cat%20%26%20dog", "/api/search?q=cat&before=2026-11-04%2FBob%20%26%20Co"]);
 });
 
 test("a failed search shows the server's error, or why the app could not be reached", async () => {
@@ -61,15 +61,15 @@ test("a slow answer for an earlier query never replaces the latest one", async (
   const second = search("cat");
   answers["/api/search?q=cat"]!(Response.json(page));
   await second;
-  answers["/api/search?q=ca"]!(Response.json({ total: 0, hits: [], more: false, unreadable: [] }));
+  answers["/api/search?q=ca"]!(Response.json({ total: 0, hits: [], more: false, next: null, unreadable: [] }));
   await first;
   expect(shown).toEqual([{ query: "cat", ok: true, ...page }]);
 });
 
-const first = { total: 3, hits: [{ note: "2026-11-04", lines: ["- cat"] }, { note: "2026-11-03", lines: ["- cat"] }], more: true, unreadable: [] };
-const second = { total: 3, hits: [{ note: "2026-11-01", lines: ["- cat"] }], more: false, unreadable: [] };
+const first = { total: 3, hits: [{ note: "2026-11-04", lines: ["- cat"] }, { note: "Pets", lines: ["- cat"] }], more: true, next: "2026-11-03/Pets", unreadable: [] };
+const second = { total: 3, hits: [{ note: "2026-11-01", lines: ["- cat"] }], more: false, next: null, unreadable: [] };
 
-test("Show more asks for the page after the last hit shown and adds it, with the new total and unreadable notes", async () => {
+test("Show more asks for the page after the server's `next` and adds it, with the new total and unreadable notes", async () => {
   const urls: string[] = [];
   const { shown, show } = screen();
   const { search, more } = createSearch(
@@ -81,8 +81,8 @@ test("Show more asks for the page after the last hit shown and adds it, with the
   );
   await search("cat");
   expect(await more(shown.at(-1) as SearchView & { ok: true })).toBe(true);
-  expect(urls.at(-1)).toBe("/api/search?q=cat&before=2026-11-03");
-  expect(shown.at(-1)).toEqual({ query: "cat", ok: true, total: 4, hits: [...first.hits, ...second.hits], more: false, unreadable: ["Locked"] });
+  expect(urls.at(-1)).toBe("/api/search?q=cat&before=2026-11-03%2FPets");
+  expect(shown.at(-1)).toEqual({ query: "cat", ok: true, total: 4, hits: [...first.hits, ...second.hits], more: false, next: null, unreadable: ["Locked"] });
 });
 
 test("a page that answers after a new search is dropped, and the new query's first page stays", async () => {
@@ -97,7 +97,7 @@ test("a page that answers after a new search is dropped, and the new query's fir
   const searching = search("dog");
   answers["/api/search?q=dog"]!(Response.json(page));
   await searching;
-  answers["/api/search?q=cat&before=2026-11-03"]!(Response.json(second));
+  answers["/api/search?q=cat&before=2026-11-03%2FPets"]!(Response.json(second));
   expect(await paging).toBe(false);
   expect(shown.at(-1)).toEqual({ query: "dog", ok: true, ...page });
 });
