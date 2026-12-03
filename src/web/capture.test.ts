@@ -42,7 +42,7 @@ test("a blank capture is never sent", async () => {
 });
 
 test("a saved capture returns the server's note", async () => {
-  const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n" };
+  const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [] };
   const f = fakeFetch(() => Promise.resolve(Response.json(note, { status: 201 })));
   expect(await submitCapture("hi", undefined, f.fn)).toEqual({ ok: true, note });
   expect(f.calls[0]).toEqual(["/api/captures", expect.objectContaining({ body: '{"text":"hi"}' })]);
@@ -73,7 +73,7 @@ function screen(typed: string) {
   return { state, box };
 }
 
-const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n" };
+const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [] };
 const saved = () => Promise.resolve(Response.json(note, { status: 201 }));
 
 test("a failed save keeps the typed text in the capture box and shows the error", async () => {
@@ -96,10 +96,10 @@ test("a save without a target replaces today's note, even with another day's on 
   expect(state.note).toEqual(note);
 });
 
-const ideas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n" };
+const ideas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 see [[Ideas]]\n", backlinks: ["Ideas", "2026-11-01"] };
 const opened = (id: string): OpenView => ({ ok: true, note: { note: id, text: `# ${id}\n\n`, backlinks: ["2026-11-01"] } });
 
-test("a save into the open note posts its id and shows the server's note there, keeping its backlinks", async () => {
+test("a save into the open note posts its id and shows the server's note and backlinks there", async () => {
   const { state, box } = screen("hi");
   const today = { note: "2026-11-05", text: "# 2026-11-05\n\n" };
   state.note = today;
@@ -107,7 +107,7 @@ test("a save into the open note posts its id and shows the server's note there, 
   const f = fakeFetch(() => Promise.resolve(Response.json(ideas, { status: 201 })));
   await createCapture(box, f.fn)("hi", "Ideas");
   expect(f.calls[0]).toEqual(["/api/captures", expect.objectContaining({ body: '{"text":"hi","note":"Ideas"}' })]);
-  expect(state.opened).toEqual({ ok: true, note: { ...ideas, backlinks: ["2026-11-01"] } });
+  expect(state.opened).toEqual({ ok: true, note: ideas });
   expect(state.note).toBe(today);
   expect(state.text).toBe("");
 });
@@ -128,7 +128,7 @@ test("a save into today's note while it is open updates both views", async () =>
   state.opened = opened("2026-11-05");
   await createCapture(box, fakeFetch(saved).fn)("hi", "2026-11-05");
   expect(state.note).toEqual(note);
-  expect(state.opened).toEqual({ ok: true, note: { ...note, backlinks: ["2026-11-01"] } });
+  expect(state.opened).toEqual({ ok: true, note });
 });
 
 test("a saved capture keeps anything typed while it was saving", async () => {

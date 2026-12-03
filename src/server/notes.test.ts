@@ -68,13 +68,23 @@ test("a capture into a note appends to that note, found in any letter case, and 
   expect(readdirSync(notesDir)).toEqual(["Ideas.md"]); // today's note is not touched
 });
 
-test("a capture into an older daily note carries its date; one into today's daily note does not", () => {
-  writeNote("2026-11-01.md", "# 2026-11-01\n\n");
-  writeNote("2026-11-05.md", "# 2026-11-05\n\n");
-  appendCapture(notesDir, "later", now, "2026-11-01");
-  appendCapture(notesDir, "now", now, "2026-11-05");
-  expect(readFileSync(join(notesDir, "2026-11-01.md"), "utf8")).toBe("# 2026-11-01\n\n- 2026-11-05 09:07 later\n");
-  expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 09:07 now\n");
+test("a capture into an older daily note carries its local date; one into today's daily note does not", () => {
+  // bun test runs in UTC, so set a zone where 23:30 local is already the next day in UTC; build the
+  // date after setting it.
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const late = new Date(2026, 10, 5, 23, 30);
+    writeNote("2026-11-01.md", "# 2026-11-01\n\n");
+    writeNote("2026-11-05.md", "# 2026-11-05\n\n");
+    appendCapture(notesDir, "later", late, "2026-11-01");
+    appendCapture(notesDir, "now", late, "2026-11-05");
+    expect(readFileSync(join(notesDir, "2026-11-01.md"), "utf8")).toBe("# 2026-11-01\n\n- 2026-11-05 23:30 later\n");
+    expect(readFileSync(join(notesDir, "2026-11-05.md"), "utf8")).toBe("# 2026-11-05\n\n- 23:30 now\n");
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });
 
 test("a capture into a note that does not exist throws and creates nothing", () => {

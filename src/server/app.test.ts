@@ -66,9 +66,10 @@ test("a capture is saved to today's note within a second and records one event f
   expect(performance.now() - started).toBeLessThan(1000);
   expect(res.status).toBe(201);
   const today = localDate(new Date());
-  const note = (await res.json()) as { note: string; text: string };
+  const { backlinks, ...note } = (await res.json()) as { note: string; text: string; backlinks: string[] };
   expect(note.note).toBe(today);
   expect(note.text).toContain(" hello\n");
+  expect(backlinks).toEqual([]);
   expect(await (await app.request("/api/today")).json()).toEqual(note);
   expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
   expect(db.query("SELECT note, day FROM events").all()).toEqual([{ note: today, day: today }]);
@@ -80,8 +81,9 @@ test("a capture into an open note appends to its file, records one event, and it
   const app = createApp(db, notesDir);
   const res = await capture(app, "see [[Bob]]", "ideas");
   expect(res.status).toBe(201);
-  const saved = (await res.json()) as { note: string; text: string };
+  const saved = (await res.json()) as { note: string; text: string; backlinks: string[] };
   expect(saved.note).toBe("Ideas");
+  expect(saved.backlinks).toEqual([]);
   const today = localDate(new Date());
   expect(saved.text).toMatch(new RegExp(`^# Ideas\\n\\n- ${today} \\d\\d:\\d\\d see \\[\\[Bob\\]\\]\\n$`));
   expect(readFileSync(join(notesDir, "Ideas.md"), "utf8")).toBe(saved.text);
@@ -95,6 +97,13 @@ test("a capture into an open note appends to its file, records one event, and it
   });
   const bob = (await (await app.request("/api/notes/Bob")).json()) as { backlinks: string[] };
   expect(bob.backlinks).toContain("Ideas");
+});
+
+test("a capture answers the note's backlinks as they are after it, so a link it adds shows at once", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, "Ideas.md"), "# Ideas\n\n");
+  const res = await capture(createApp(db, notesDir), "see [[Ideas]]", "Ideas");
+  expect(((await res.json()) as { backlinks: string[] }).backlinks).toEqual(["Ideas"]);
 });
 
 test("a capture into a note that does not exist fails: no file, no event", async () => {

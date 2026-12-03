@@ -76,7 +76,8 @@ export function createApp(db: Database, notesDir: string): Hono {
   });
 
   // Appends one thought to the note named `note`, or to today's daily note when there is none, and
-  // answers with that note as saved. The note must exist: a capture never creates a titled note.
+  // answers with that note as saved and its backlinks, as GET /api/notes/:id does, so a link the
+  // thought adds shows at once. The note must exist: a capture never creates a titled note.
   app.post("/api/captures", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { text?: unknown; note?: unknown } | null;
     if (typeof body?.text !== "string" || (body.note !== undefined && typeof body.note !== "string")) {
@@ -86,7 +87,8 @@ export function createApp(db: Database, notesDir: string): Hono {
     const now = new Date();
     let note;
     try {
-      note = appendCapture(notesDir, body.text, now, body.note);
+      const saved = appendCapture(notesDir, body.text, now, body.note);
+      note = saved && { ...saved, backlinks: backlinks(notesDir, saved.note) };
     } catch (err) {
       console.error("capture failed:", err);
       return c.json({ error: `Could not save: ${(err as Error).message}` }, 500);

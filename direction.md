@@ -1,9 +1,9 @@
 # Direction
 
-Fred's Second Brain is a local, single-user notes app for a developer who learns a lot and forgets most of it: one-key capture into a daily note, and old notes brought back every day.
+Fred's Second Brain is a local, single-user notes app for a developer who learns a lot and forgets most of it: one-key capture into the open note or today's daily note, and old notes brought back every day.
 
 ## It is
-- One-key capture from anywhere in the app into today's daily note.
+- One-key capture from anywhere in the app into the open note, or into today's daily note when none is open. Lines outside today's daily note carry their date.
 - Plain markdown files on the owner's disk, one file per note, readable without the app.
 - Full-text search across every note.
 - A daily list of a few old notes, resurfaced without being asked.

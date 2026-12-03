@@ -9,7 +9,7 @@ import { App } from "./App";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const today = { note: "2026-11-05", text: "# 2026-11-05\n\n" };
-const saved = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n" };
+const saved = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [] };
 
 let root: Root;
 let container: HTMLElement;
@@ -237,7 +237,7 @@ test("clicking an old note opens it through the same open as search, which the s
   expect(opened()?.querySelector("pre")?.textContent).toBe("- 08:00 old idea\n");
 });
 
-const linked = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 read [[Some Title]]\n" };
+const linked = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 read [[Some Title]]\n", backlinks: [] };
 const someTitle = { note: "Some Title", text: "# Some Title\n\n", backlinks: ["2026-11-05"] };
 const button = (within: Element | null, name: string) =>
   [...(within?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name) as HTMLButtonElement;
@@ -273,23 +273,24 @@ test("clicking a link creates its note, opens it, and lists today's note under B
 
 const captureLabel = () => input().closest("label")?.textContent;
 
-test("with a note open, a capture goes into it and shows there; with none open, into today's note", async () => {
+test("with a note open, a capture goes into it and shows there with its new backlinks; with none open, into today's note", async () => {
   const bodies: unknown[] = [];
   const ideas = { note: "Ideas", text: "# Ideas\n\n", backlinks: ["2026-11-01"] };
+  const savedIdeas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 see [[Ideas]]\n", backlinks: ["Ideas", "2026-11-01"] };
   answerOpen = async () => Response.json(ideas);
   answerCapture = async (body) => {
     bodies.push(body);
-    return Response.json((body as { note?: string }).note ? { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n" } : saved, { status: 201 });
+    return Response.json((body as { note?: string }).note ? savedIdeas : saved, { status: 201 });
   };
   expect(captureLabel()).toBe("Capture (press n)");
   await click(oldButtons()[0]!);
   expect(captureLabel()).toBe("Capture into Ideas (press n)");
 
-  await type("hi");
+  await type("see [[Ideas]]");
   await press("Enter", input());
-  expect(bodies).toEqual([{ text: "hi", note: "Ideas" }]);
-  expect(opened()?.querySelector("pre")?.textContent).toBe("- 2026-11-05 09:07 hi\n");
-  expect(backlinks()?.textContent).toBe("Backlinks2026-11-01");
+  expect(bodies).toEqual([{ text: "see [[Ideas]]", note: "Ideas" }]);
+  expect(opened()?.querySelector("pre")?.textContent).toStartWith("- 2026-11-05 09:07 see ");
+  expect(backlinks()?.textContent).toBe("BacklinksIdeas2026-11-01"); // the server's, without reopening
   expect(noteText()).toBe(today.text);
   expect(input().value).toBe("");
   expect(document.activeElement).toBe(input()); // the next thought, even one starting with n, is typed
