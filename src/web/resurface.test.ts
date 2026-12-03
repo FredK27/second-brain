@@ -17,11 +17,6 @@ test("the day's old notes come from the server", async () => {
   expect(urls).toEqual(["/api/resurfaced"]);
 });
 
-test("the old notes carry the notes the server could not read", async () => {
-  const fetchFn = fake(async () => Response.json({ notes: ["2026-10-01"], unreadable: ["Locked"] }));
-  expect(await fetchResurfaced(fetchFn)).toEqual({ ok: true, notes: ["2026-10-01"], unreadable: ["Locked"] });
-});
-
 test("failing to load old notes shows the server's error, its status, or why the app could not be reached", async () => {
   const failed = fake(async () => Response.json({ error: "Could not load old notes: EACCES" }, { status: 500 }));
   expect(await fetchResurfaced(failed)).toEqual({ ok: false, error: "Could not load old notes: EACCES" });

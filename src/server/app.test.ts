@@ -162,6 +162,7 @@ test.skipIf(!chmodWorks)("one note file that can't be read leaves search, openin
     expect(opened.status).toBe(500);
     expect(await opened.json()).toEqual({ error: "Could not open “Locked”: it could not be read." });
     // The home screen's old notes skip it too, naming the note and never a path; the log has the file.
+    logged.mockClear();
     const old = await app.request("/api/resurfaced");
     expect(old.status).toBe(200);
     const oldBody = (await old.json()) as { notes: string[]; unreadable: string[] };
