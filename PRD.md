@@ -127,7 +127,7 @@ The factory files one phase at a time. Each phase leaves the product working.
 - [ ] Confirm: "old" means created more than 7 days before the day it is opened, and each old note counts once per day in `old_opened`.
 - [ ] Confirm: resurfacing shows 3 notes a day, picked at random from notes older than 7 days, fixed for the day.
 - [ ] Confirm: in-app writing is append-only, with no edit or delete in the app. Edits happen in a text editor.
-- [ ] Confirm: following a link to a missing note creates it as an empty markdown file.
+- [ ] Confirm: following a link to a missing note creates it as a markdown file holding only its heading and the date it was created.
 - [ ] Confirm: "today" uses the machine's local time zone.
 - [ ] Confirm: the app listens on localhost only, port 3030, with no login.
 - [ ] Confirm: the "wrong if" is 3+ days in a row with no capture in week one, or zero old notes opened in the last 7 days.
