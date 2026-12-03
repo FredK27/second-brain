@@ -261,6 +261,16 @@ test("left open past midnight, the old notes change to the new day's on focus, a
   expect(resurfacedGets).toBe(2);
 });
 
+test("left open past midnight in a focused tab, a capture that rolls today's note over shows the new day's old notes", async () => {
+  setSystemTime(new Date(Date.now() + 24 * 60 * 60 * 1000)); // no focus event: the tab never lost it
+  resurfaced = ["2026-10-02", "2026-10-10", "2026-10-16"];
+  answerCapture = async () => Response.json({ note: "2026-11-06", text: "# 2026-11-06\n\n- 00:10 hi\n", backlinks: [] }, { status: 201 });
+  await type("hi");
+  await press("Enter", input());
+  expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-02", "2026-10-10", "2026-10-16"]);
+  expect(resurfacedGets).toBe(2);
+});
+
 test("a failed reload of the old notes on a new day shows the error under From your notes", async () => {
   resurfaced = { error: "Could not load old notes: EACCES" };
   await focusAfter(1);
