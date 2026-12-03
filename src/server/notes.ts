@@ -29,11 +29,16 @@ function heading(date: string): string {
   return `# ${date}\n\n`;
 }
 
-/** Today's daily note; before the first capture, just its heading. Never creates the file. */
-export function readToday(notesDir: string, now = new Date()): Note {
+/**
+ * Today's daily note; before the first capture, just its heading. Never creates the file. When the
+ * file exists but can't be read, it is logged and named in `unreadable`, with no text, so the home
+ * screen still loads and says so; the file is left as it is.
+ */
+export function readToday(notesDir: string, now = new Date()): Note & { unreadable: string[] } {
   const date = localDate(now);
-  const path = dailyNotePath(notesDir, date);
-  return { note: date, text: existsSync(path) ? readFileSync(path, "utf8") : heading(date) };
+  if (!existsSync(dailyNotePath(notesDir, date))) return { note: date, text: heading(date), unreadable: [] };
+  const text = readNoteFile(notesDir, date);
+  return text === null ? { note: date, text: "", unreadable: [date] } : { note: date, text, unreadable: [] };
 }
 
 /**
@@ -82,10 +87,32 @@ export type Note = { note: string; text: string };
 /**
  * Every note on disk, read now: the files are the source of truth, so a note edited in a text editor
  * is read with its new text, and only files that exist are notes (a day with no file is not one). A
- * missing notes folder has no notes. Read errors are thrown to the caller.
+ * missing notes folder has no notes. A note file that can't be read is skipped, logged with its name
+ * and error, and named in `unreadable` (newest first), so one bad file never hides the others. A
+ * folder that can't be listed is an error thrown to the caller.
  */
-function* eachNote(notesDir: string): Generator<Note> {
-  for (const note of listNotes(notesDir)) yield { note, text: readFileSync(join(notesDir, `${note}.md`), "utf8") };
+function readNotes(notesDir: string): { notes: Note[]; unreadable: string[] } {
+  const notes: Note[] = [];
+  const unreadable: string[] = [];
+  for (const note of listNotes(notesDir)) {
+    const text = readNoteFile(notesDir, note);
+    if (text === null) unreadable.push(note);
+    else notes.push({ note, text });
+  }
+  return { notes, unreadable: unreadable.sort(newestFirst) };
+}
+
+/**
+ * The text of the note file `id` names, or null when it can't be read. The failure is logged with the
+ * file name and error: the one place an unreadable note file is skipped and logged.
+ */
+function readNoteFile(notesDir: string, id: string): string | null {
+  try {
+    return readFileSync(join(notesDir, `${id}.md`), "utf8");
+  } catch (err) {
+    console.error(`skipped note "${id}.md": could not read it:`, err);
+    return null;
+  }
 }
 
 /**
@@ -111,27 +138,33 @@ function findNote(notesDir: string, id: string): string | null {
 }
 
 /** Newest first: ids compare as text, so dated notes sort by date. */
-const byNewest = (a: { note: string }, b: { note: string }) => (a.note < b.note ? 1 : a.note > b.note ? -1 : 0);
+const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+const byNewest = (a: { note: string }, b: { note: string }) => newestFirst(a.note, b.note);
 
 /** How many hits one page of search answers. The one place the page size lives. */
 export const SEARCH_PAGE_SIZE = 20;
 
-/** One page of a search: up to SEARCH_PAGE_SIZE hits, how many notes match in all, and whether more follow. */
-export type SearchPage = { total: number; hits: SearchHit[]; more: boolean };
+/**
+ * One page of a search: up to SEARCH_PAGE_SIZE hits, how many notes match in all, whether more follow,
+ * and the notes that could not be read (see readNotes).
+ */
+export type SearchPage = { total: number; hits: SearchHit[]; more: boolean; unreadable: string[] };
 
 /**
- * One page of the notes containing `query`, newest first, and how many notes contain it in all. A
- * line matches when it contains the trimmed query, ignoring case. Without `before` the page is the
- * newest; `before` is the id of the last hit already shown, and the page is the hits that come after
- * it in newest-first order, so a note captured between pages never shifts or repeats one. `before`
- * is only compared with ids, never used as a path. An empty query finds nothing. Read errors are
- * thrown to the caller.
+ * One page of the notes containing `query`, newest first, how many notes contain it in all, and the
+ * notes that could not be read. A line matches when it contains the trimmed query, ignoring case.
+ * Without `before` the page is the newest; `before` is the id of the last hit already shown, and the
+ * page is the hits that come after it in newest-first order, so a note captured between pages never
+ * shifts or repeats one. `before` is only compared with ids, never used as a path. An empty query
+ * finds nothing and reads nothing. Unreadable notes are skipped and named in `unreadable` on every
+ * page; a folder that can't be listed is thrown to the caller.
  */
 export function searchNotes(notesDir: string, query: string, before?: string): SearchPage {
   const word = query.trim().toLowerCase();
-  if (!word) return { total: 0, hits: [], more: false };
+  if (!word) return { total: 0, hits: [], more: false, unreadable: [] };
+  const { notes, unreadable } = readNotes(notesDir);
   const all: SearchHit[] = [];
-  for (const { note, text } of eachNote(notesDir)) {
+  for (const { note, text } of notes) {
     const lines = text
       .split(/\r?\n/)
       .filter((line) => line.toLowerCase().includes(word))
@@ -140,21 +173,20 @@ export function searchNotes(notesDir: string, query: string, before?: string): S
   }
   all.sort(byNewest);
   const rest = before === undefined ? all : all.filter((hit) => byNewest(hit, { note: before }) > 0);
-  return { total: all.length, hits: rest.slice(0, SEARCH_PAGE_SIZE), more: rest.length > SEARCH_PAGE_SIZE };
+  return { total: all.length, hits: rest.slice(0, SEARCH_PAGE_SIZE), more: rest.length > SEARCH_PAGE_SIZE, unreadable };
 }
 
 /**
  * The ids of every other note that links to note `id` with `[[...]]`, newest first: a note linking to
  * itself is not its own backlink. A link names a note by its title, ignoring case, so `[[a/B]]` links
- * to the note `a-b`. Read errors are thrown to the caller.
+ * to the note `a-b`. Notes that can't be read are skipped and named in `unreadable`; a folder
+ * that can't be listed is thrown to the caller.
  */
-export function backlinks(notesDir: string, id: string): string[] {
-  const linking: Note[] = [];
-  for (const note of eachNote(notesDir)) {
-    const named = (title: string) => sameNote(noteIdForTitle(title) ?? "", id);
-    if (!sameNote(note.note, id) && linkTitles(note.text).some(named)) linking.push(note);
-  }
-  return linking.sort(byNewest).map((n) => n.note);
+export function backlinks(notesDir: string, id: string): { backlinks: string[]; unreadable: string[] } {
+  const { notes, unreadable } = readNotes(notesDir);
+  const named = (title: string) => sameNote(noteIdForTitle(title) ?? "", id);
+  const linking = notes.filter((note) => !sameNote(note.note, id) && linkTitles(note.text).some(named));
+  return { backlinks: linking.sort(byNewest).map((n) => n.note), unreadable };
 }
 
 /**
@@ -255,11 +287,12 @@ export const RESURFACE_COUNT = 3;
  * days (counted from 1970-01-01) show their top 3. Odd days show their top 3 unless that equals a
  * neighbouring even day's set; then the third note is swapped for the next-ranked one that makes the
  * set differ from both. So every two days in a row differ, and nothing is stored: the list is the same
- * all day and across restarts, and shifts mid-day only when a note file is added or removed. Read
- * errors are thrown to the caller.
+ * all day and across restarts, and shifts mid-day only when a note file is added or removed. A note
+ * file that can't be read is skipped and logged (see readNotes); a folder that can't be listed is
+ * thrown to the caller.
  */
 export function resurface(notesDir: string, now = new Date()): string[] {
-  const notes = [...eachNote(notesDir)];
+  const { notes } = readNotes(notesDir);
   const ranked = (offset: number) => {
     const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12);
     const date = localDate(day);

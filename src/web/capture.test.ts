@@ -41,8 +41,8 @@ test("a blank capture is never sent", async () => {
   expect(f.calls).toHaveLength(0);
 });
 
-test("a saved capture returns the server's note", async () => {
-  const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [] };
+test("a saved capture returns the server's note, with its backlinks and unreadable notes", async () => {
+  const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [], unreadable: ["Locked"] };
   const f = fakeFetch(() => Promise.resolve(Response.json(note, { status: 201 })));
   expect(await submitCapture("hi", undefined, f.fn)).toEqual({ ok: true, note });
   expect(f.calls[0]).toEqual(["/api/captures", expect.objectContaining({ body: '{"text":"hi"}' })]);
@@ -73,8 +73,10 @@ function screen(typed: string) {
   return { state, box };
 }
 
-const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [] };
+const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [], unreadable: [] };
 const saved = () => Promise.resolve(Response.json(note, { status: 201 }));
+/** Today's view after a save: the note and its text, never the answer's backlinks or unreadable notes. */
+const file = { note: note.note, text: note.text };
 
 test("a failed save keeps the typed text in the capture box and shows the error", async () => {
   const { state, box } = screen("hi");
@@ -86,18 +88,18 @@ test("a saved capture shows the server's note and clears the box and the error",
   const { state, box } = screen("hi");
   state.error = "Could not save: disk full";
   await createCapture(box, fakeFetch(saved).fn)("hi");
-  expect(state).toEqual({ text: "", note, opened: null, error: "" });
+  expect(state).toEqual({ text: "", note: file, opened: null, error: "" });
 });
 
 test("a save without a target replaces today's note, even with another day's on screen", async () => {
   const { state, box } = screen("hi");
   state.note = { note: "2026-11-04", text: "# 2026-11-04\n\n" };
   await createCapture(box, fakeFetch(saved).fn)("hi");
-  expect(state.note).toEqual(note);
+  expect(state.note).toEqual(file);
 });
 
-const ideas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n", backlinks: ["2026-11-02", "2026-11-01"] };
-const opened = (id: string): OpenView => ({ ok: true, note: { note: id, text: `# ${id}\n\n`, backlinks: ["2026-11-01"] } });
+const ideas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n", backlinks: ["2026-11-02", "2026-11-01"], unreadable: ["Locked"] };
+const opened = (id: string): OpenView => ({ ok: true, note: { note: id, text: `# ${id}\n\n`, backlinks: ["2026-11-01"], unreadable: [] } });
 
 test("a save into the open note posts its id and shows the server's note and backlinks there", async () => {
   const { state, box } = screen("hi");
@@ -112,12 +114,13 @@ test("a save into the open note posts its id and shows the server's note and bac
   expect(state.text).toBe("");
 });
 
-test("a save whose answer has no backlinks keeps the open note's", async () => {
+test("a save whose answer has no backlinks keeps the open note's, and its unreadable notes with them", async () => {
   const { state, box } = screen("hi");
-  state.opened = opened("Ideas");
-  const { backlinks: _, ...unread } = ideas;
+  const open = opened("Ideas");
+  state.opened = open.ok ? { ok: true, note: { ...open.note, unreadable: ["Locked"] } } : open;
+  const { backlinks: _, unreadable: __, ...unread } = ideas;
   await createCapture(box, fakeFetch(() => Promise.resolve(Response.json(unread, { status: 201 }))).fn)("hi", "Ideas");
-  expect(state.opened).toEqual({ ok: true, note: { ...unread, backlinks: ["2026-11-01"] } });
+  expect(state.opened).toEqual({ ok: true, note: { ...unread, backlinks: ["2026-11-01"], unreadable: ["Locked"] } });
 });
 
 test("a save into the open note leaves alone a different note opened while it was saving", async () => {
@@ -135,7 +138,7 @@ test("a save into today's note while it is open updates both views", async () =>
   state.note = { note: "2026-11-05", text: "# 2026-11-05\n\n" };
   state.opened = opened("2026-11-05");
   await createCapture(box, fakeFetch(saved).fn)("hi", "2026-11-05");
-  expect(state.note).toEqual(note);
+  expect(state.note).toEqual(file);
   expect(state.opened).toEqual({ ok: true, note });
 });
 

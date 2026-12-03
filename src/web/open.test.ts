@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { type OpenView, createNote, createOpen, fetchNote } from "./open";
 
 const fake = (fn: (url: string, init?: RequestInit) => Promise<Response>) => fn as unknown as typeof fetch;
-const note = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n", backlinks: ["2026-11-05"] };
+const note = { note: "2026-11-04", text: "# 2026-11-04\n\n- 09:30 cat nap\n", backlinks: ["2026-11-05"], unreadable: [] };
 
 test("opening a note asks the server for it by id and shows its text", async () => {
   const urls: string[] = [];
@@ -47,7 +47,7 @@ test("an answer without backlinks is not a note", async () => {
   expect(await fetchNote("x", fetchFn)).toEqual({ ok: false, error: "Could not open: 200 " });
 });
 
-const titled = { note: "Some Title", text: "# Some Title\n\n", backlinks: ["2026-11-05"] };
+const titled = { note: "Some Title", text: "# Some Title\n\n", backlinks: ["2026-11-05"], unreadable: [] };
 
 test("following a link makes sure its note exists, then opens it by the id the server gave", async () => {
   const calls: string[] = [];

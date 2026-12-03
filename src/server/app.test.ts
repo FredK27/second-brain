@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,11 +66,12 @@ test("a capture is saved to today's note within a second and records one event f
   expect(performance.now() - started).toBeLessThan(1000);
   expect(res.status).toBe(201);
   const today = localDate(new Date());
-  const { backlinks, ...note } = (await res.json()) as { note: string; text: string; backlinks: string[] };
+  const { backlinks, unreadable, ...note } = (await res.json()) as { note: string; text: string; backlinks: string[]; unreadable: string[] };
   expect(note.note).toBe(today);
   expect(note.text).toContain(" hello\n");
   expect(backlinks).toEqual([]);
-  expect(await (await app.request("/api/today")).json()).toEqual(note);
+  expect(unreadable).toEqual([]);
+  expect(await (await app.request("/api/today")).json()).toEqual({ ...note, unreadable: [] });
   expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
   expect(db.query("SELECT note, day FROM events").all()).toEqual([{ note: today, day: today }]);
 });
@@ -107,23 +108,103 @@ test("a capture answers the note's backlinks as they are on disk, never the note
   expect(((await res.json()) as { backlinks: string[] }).backlinks).toEqual(["Other"]);
 });
 
-// chmod can't make a file unreadable on Windows, so this runs where it can.
-test.skipIf(process.platform === "win32")("a capture whose backlinks can't be read is still saved once and answered as saved", async () => {
+// chmod can't make a file or folder unreadable on Windows, and root reads it anyway.
+const chmodWorks = process.platform !== "win32" && process.getuid?.() !== 0;
+
+test.skipIf(!chmodWorks)("a capture whose backlinks can't be read is still saved once and answered as saved", async () => {
   mkdirSync(notesDir, { recursive: true });
-  const locked = join(notesDir, "Locked.md");
-  writeFileSync(locked, "# Locked\n\n");
-  chmodSync(locked, 0o000);
+  const id = localDate(new Date());
+  writeFileSync(join(notesDir, `${id}.md`), `# ${id}\n\n`);
+  chmodSync(notesDir, 0o300); // known paths still write and read; the folder can't be listed
   try {
     const res = await capture(createApp(db, notesDir), "hi");
     expect(res.status).toBe(201);
-    const saved = (await res.json()) as { text: string; backlinks?: string[] };
+    const saved = (await res.json()) as { text: string; backlinks?: string[]; unreadable?: string[] };
     expect(saved.backlinks).toBeUndefined();
-    const today = readFileSync(join(notesDir, `${localDate(new Date())}.md`), "utf8");
+    expect(saved.unreadable).toBeUndefined();
+    const today = readFileSync(join(notesDir, `${id}.md`), "utf8");
     expect(today).toBe(saved.text);
     expect(today.match(/ hi\n/g)).toHaveLength(1);
     expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
   } finally {
+    chmodSync(notesDir, 0o755);
+  }
+});
+
+test.skipIf(!chmodWorks)("one note file that can't be read leaves search, opening and capturing answering from the others, naming it", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, "2026-11-01.md"), "# 2026-11-01\n\n- 08:00 cat, see [[Target]]\n");
+  writeFileSync(join(notesDir, "Target.md"), "# Target\n\n- cat\n");
+  const locked = join(notesDir, "Locked.md");
+  writeFileSync(locked, "# Locked\n\n- cat [[Target]]\n");
+  chmodSync(locked, 0o000);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const app = createApp(db, notesDir);
+    const hits = [
+      { note: "Target", lines: ["- cat"] },
+      { note: "2026-11-01", lines: ["- 08:00 cat, see [[Target]]"] },
+    ];
+    expect(await search(app, "cat")).toEqual({ status: 200, body: page(hits, 2, false, ["Locked"]) });
+    const res = await app.request("/api/notes/Target");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      note: "Target",
+      text: "# Target\n\n- cat\n",
+      backlinks: ["2026-11-01"],
+      unreadable: ["Locked"],
+    });
+    const captured = await capture(app, "more", "Target");
+    expect(captured.status).toBe(201);
+    expect(await captured.json()).toMatchObject({ backlinks: ["2026-11-01"], unreadable: ["Locked"] });
+    // Opening the unreadable note itself fails, naming the note and never a path on disk.
+    const opened = await app.request("/api/notes/Locked");
+    expect(opened.status).toBe(500);
+    expect(await opened.json()).toEqual({ error: "Could not open “Locked”: it could not be read." });
+  } finally {
+    logged.mockRestore();
     chmodSync(locked, 0o644);
+  }
+});
+
+test.skipIf(!chmodWorks)("today's note that can't be read still loads the home screen, named, and a capture into it fails without writing", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  const id = localDate(new Date());
+  const path = join(notesDir, `${id}.md`);
+  writeFileSync(path, `# ${id}\n\n- 08:00 kept\n`);
+  chmodSync(path, 0o000);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const app = createApp(db, notesDir);
+    const today = await app.request("/api/today");
+    expect(today.status).toBe(200);
+    expect(await today.json()).toEqual({ note: id, text: "", unreadable: [id] });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(`${id}.md`), expect.objectContaining({ code: "EACCES" }));
+
+    const res = await capture(app, "lost?");
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toStartWith("Could not save");
+    expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+  } finally {
+    logged.mockRestore();
+    chmodSync(path, 0o644);
+  }
+  expect(readdirSync(notesDir)).toEqual([`${id}.md`]);
+  expect(readFileSync(path, "utf8")).toBe(`# ${id}\n\n- 08:00 kept\n`);
+});
+
+test.skipIf(!chmodWorks)("a notes folder that can't be listed still fails search", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  writeFileSync(join(notesDir, "2026-11-01.md"), "# 2026-11-01\n\n- 08:00 cat\n");
+  chmodSync(notesDir, 0o300);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { status, body } = await search(createApp(db, notesDir), "cat");
+    expect(status).toBe(500);
+    expect((body as { error: string }).error).toStartWith("Could not search");
+  } finally {
+    logged.mockRestore();
+    chmodSync(notesDir, 0o755);
   }
 });
 
@@ -181,7 +262,7 @@ const search = async (app: ReturnType<typeof createApp>, query?: string, before?
   const res = await app.request(`/api/search${q}${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`);
   return { status: res.status, body: await res.json() };
 };
-const page = (hits: unknown[], total = hits.length, more = false) => ({ total, hits, more });
+const page = (hits: unknown[], total = hits.length, more = false, unreadable: string[] = []) => ({ total, hits, more, unreadable });
 
 test("a note edited while the app was stopped is found by its new text after it starts", async () => {
   mkdirSync(notesDir, { recursive: true });
@@ -236,7 +317,7 @@ test("opening a note older than 7 days shows it and counts once that day", async
   const id = writeDaily(8, "- 09:00 old thought");
   const res = await app.request(`/api/notes/${id}`);
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ note: id, text: `# ${id}\n\n- 09:00 old thought\n`, backlinks: [] });
+  expect(await res.json()).toEqual({ note: id, text: `# ${id}\n\n- 09:00 old thought\n`, backlinks: [], unreadable: [] });
   expect(openedToday()).toBe(1);
   expect((await app.request(`/api/notes/${id}`)).status).toBe(200);
   expect(openedToday()).toBe(1);
@@ -340,6 +421,6 @@ test("a captured link opens its note, which lists today's note under its backlin
   expect(readFileSync(join(notesDir, "Some Title.md"), "utf8")).toBe(text);
   const res = await app.request("/api/notes/Some%20Title");
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ note: "Some Title", text, backlinks: [localDate(new Date())] });
+  expect(await res.json()).toEqual({ note: "Some Title", text, backlinks: [localDate(new Date())], unreadable: [] });
   expect(openedToday()).toBe(0); // created today, so not old
 });

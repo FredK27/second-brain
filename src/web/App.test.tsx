@@ -19,6 +19,7 @@ let answerSearch: (url: string) => Promise<Response>;
 let answerOpen: (url: string) => Promise<Response>;
 let answerCreate: (body: unknown) => Promise<Response>;
 let resurfaced: string[] | { error: string };
+let todayAnswer: object;
 let resurfacedGets: number;
 const realFetch = globalThis.fetch;
 
@@ -26,8 +27,9 @@ beforeEach(async () => {
   posts = 0;
   resurfacedGets = 0;
   resurfaced = ["2026-10-01", "2026-10-09", "2026-10-15"];
+  todayAnswer = today;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    if (url === "/api/today") return Response.json(today);
+    if (url === "/api/today") return Response.json(todayAnswer);
     if (url === "/api/resurfaced") {
       resurfacedGets++;
       return Response.json(resurfaced, { status: Array.isArray(resurfaced) ? 200 : 500 });
@@ -113,8 +115,9 @@ async function search(text: string) {
 
 const results = () => container.querySelector("ul[aria-label='Search results']");
 type Hit = { note: string; lines: string[] };
-/** The server's answer to a search: one page of hits, the total, and whether more follow. */
-const page = (hits: Hit[], total = hits.length, more = false) => Response.json({ total, hits, more });
+/** The server's answer to a search: one page of hits, the total, whether more follow, and the notes it could not read. */
+const page = (hits: Hit[], total = hits.length, more = false, unreadable: string[] = []) =>
+  Response.json({ total, hits, more, unreadable });
 
 test("typing in Search shows each note containing the word, with its matching lines", async () => {
   answerSearch = async (url) => {
@@ -155,6 +158,16 @@ test("a long note name in the search results wraps inside the column instead of 
   const button = results()!.querySelector("li button") as HTMLButtonElement;
   expect(button.textContent).toBe(long);
   expect(button.style.overflowWrap).toBe("anywhere");
+});
+
+test("notes the server could not read are named above the results, which still show", async () => {
+  answerSearch = async () => page([{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }], 1, false, ["Locked"]);
+  await search("cat");
+  expect(container.querySelector("[role=status]")?.textContent).toBe(
+    "Some notes could not be read, so they are not included: Locked.",
+  );
+  expect(results()!.querySelectorAll("li")).toHaveLength(1);
+  expect(alertText()).toBeNull();
 });
 
 const opened = () => container.querySelector("article[aria-label='Opened note']");
@@ -294,6 +307,16 @@ async function reload(ids: string[]) {
   });
 }
 
+test("today's note that couldn't be read is named, and the rest of the home screen still loads", async () => {
+  todayAnswer = { note: "2026-11-05", text: "", unreadable: ["2026-11-05"] };
+  await reload(["2026-10-01"]);
+  expect(container.querySelector("[role=status]")?.textContent).toBe(
+    "Some notes could not be read, so they are not included: 2026-11-05.",
+  );
+  expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-01"]);
+  expect(alertText()).toBeNull();
+});
+
 test("the home screen shows the day's 3 old notes without a search", async () => {
   expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-01", "2026-10-09", "2026-10-15"]);
   expect(oldNotes().textContent).not.toContain("older than 7 days");
@@ -394,6 +417,17 @@ test("clicking a link creates its note, opens it, and lists today's note under B
   expect(opened()?.querySelector("h2")?.textContent).toBe("2026-11-05");
   expect(backlinks()?.textContent).toBe("BacklinksNo notes link here.");
   expect(posts).toBe(1); // following links is not capturing
+});
+
+test("an opened note's Backlinks name the notes that could not be read, beside the ones listed", async () => {
+  answerCreate = async () => Response.json({ note: "Some Title" });
+  answerOpen = async () => Response.json({ ...someTitle, unreadable: ["Locked"] });
+  await captureLink();
+  await click(button(container.querySelector("pre"), "Some Title"));
+  expect(button(backlinks()!, "2026-11-05")).toBeTruthy();
+  expect(backlinks()?.querySelector("[role=status]")?.textContent).toBe(
+    "Some notes could not be read, so they are not included: Locked.",
+  );
 });
 
 const captureLabel = () => input().closest("label")?.textContent;

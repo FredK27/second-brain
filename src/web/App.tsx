@@ -4,7 +4,7 @@ import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, createResurface, resurfaceMessage } from "./resurface";
-import { type SearchView, countMessage, createSearch } from "./search";
+import { type SearchView, countMessage, createSearch, unreadableMessage } from "./search";
 
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
@@ -13,7 +13,8 @@ const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize
 // note when one is open), the day's old notes, search, and the note opened from an old note, a
 // search result, a `[[link]]` or a backlink.
 export function App() {
-  const [today, setToday] = useState<NoteFile | null>(null);
+  // Today's note as /api/today answers it, with `unreadable` naming it when its file couldn't be read.
+  const [today, setToday] = useState<(NoteFile & { unreadable?: string[] }) | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -61,7 +62,7 @@ export function App() {
   useEffect(() => {
     fetch("/api/today")
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
-      .then((answer: NoteFile) => setToday(answer))
+      .then((answer: NoteFile & { unreadable?: string[] }) => setToday(answer))
       .catch((err: Error) => setError(`Could not load today's note: ${err.message}`));
   }, []);
 
@@ -106,6 +107,11 @@ export function App() {
   return (
     <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
       <NoteText text={today?.text ?? ""} onLink={(title) => void follow(title)} />
+      {unreadableMessage(today?.unreadable ?? []) && (
+        <p role="status" style={{ overflowWrap: "anywhere" }}>
+          {unreadableMessage(today?.unreadable ?? [])}
+        </p>
+      )}
       <label style={{ display: "block", overflowWrap: "anywhere" }}>
         {into === undefined ? "Capture" : `Capture into ${into}`} <small>(press n)</small>
         <input
@@ -183,6 +189,7 @@ export function App() {
                 ) : (
                   <p>No notes link here.</p>
                 )}
+                {unreadableMessage(opened.note.unreadable) && <p role="status">{unreadableMessage(opened.note.unreadable)}</p>}
               </section>
               <button type="button" onClick={() => close(opened.note.note)}>
                 Close
@@ -198,6 +205,11 @@ export function App() {
       {found && !found.ok && (
         <p role="alert" style={alertStyle}>
           {found.error}
+        </p>
+      )}
+      {found?.ok && unreadableMessage(found.unreadable) && (
+        <p role="status" style={{ overflowWrap: "anywhere" }}>
+          {unreadableMessage(found.unreadable)}
         </p>
       )}
       {found?.ok && <p style={{ overflowWrap: "anywhere" }}>{countMessage(found.total, found.query)}</p>}

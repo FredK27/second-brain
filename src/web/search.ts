@@ -3,8 +3,16 @@
 /** A note containing the searched word: its id and its matching lines (as the server's SearchHit). */
 export type SearchHit = { note: string; lines: string[] };
 
-/** One page of a search, as the server's SearchPage: hits newest first, the total, and whether more follow. */
-export type SearchPage = { total: number; hits: SearchHit[]; more: boolean };
+/**
+ * One page of a search, as the server's SearchPage: hits newest first, the total, whether more follow,
+ * and the notes the server could not read.
+ */
+export type SearchPage = { total: number; hits: SearchHit[]; more: boolean; unreadable: string[] };
+
+/** What to tell the owner about notes the server skipped because it could not read them, or null for none. */
+export function unreadableMessage(ids: string[]): string | null {
+  return ids.length ? `Some notes could not be read, so they are not included: ${ids.join(", ")}.` : null;
+}
 
 /**
  * What the screen shows for a query: the pages shown so far, joined, with the latest total and why
@@ -30,7 +38,8 @@ export async function fetchSearch(query: string, before?: string, fetchFn: typeo
   if (!res.ok || !Array.isArray(body?.hits) || typeof body.total !== "number" || typeof body.more !== "boolean") {
     return { ok: false, error: body?.error ?? `Could not search: ${res.status} ${res.statusText}` };
   }
-  return { ok: true, total: body.total, hits: body.hits, more: body.more };
+  const unreadable = Array.isArray(body.unreadable) ? body.unreadable : [];
+  return { ok: true, total: body.total, hits: body.hits, more: body.more, unreadable };
 }
 
 type Show = (update: SearchView | null | ((prev: SearchView | null) => SearchView | null)) => void;
@@ -57,7 +66,7 @@ export function createSearch(show: Show, fetchFn: typeof fetch = fetch) {
     show((prev) => {
       if (!prev?.ok) return prev; // the guard above already dropped an answer for an earlier query
       if (!answer.ok) return { ...prev, moreError: answer.error };
-      return { ...prev, hits: [...prev.hits, ...answer.hits], total: answer.total, more: answer.more, moreError: undefined };
+      return { ...prev, hits: [...prev.hits, ...answer.hits], total: answer.total, more: answer.more, unreadable: answer.unreadable, moreError: undefined };
     });
     return true;
   };

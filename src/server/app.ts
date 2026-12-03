@@ -9,11 +9,13 @@ export function createApp(db: Database, notesDir: string): Hono {
   app.get("/health", (c) => c.text("ok"));
   app.get("/api/events/count", (c) => c.json(countEvents(db)));
 
+  // Today's daily note, with `unreadable` naming it when its file can't be read.
   app.get("/api/today", (c) => c.json(readToday(notesDir)));
 
   // One page of the notes containing the word in `q`, newest first, with their matching lines, as
-  // { total, hits, more }; `before` (the id of the last hit shown) asks for the next page. No match,
-  // or no `q`, has no hits.
+  // { total, hits, more, unreadable }; `before` (the id of the last hit shown) asks for the next page,
+  // and `unreadable` names the notes skipped because they could not be read. No match, or no `q`, has
+  // no hits. A folder that can't be listed is a 500.
   app.get("/api/search", (c) => {
     try {
       return c.json(searchNotes(notesDir, c.req.query("q") ?? "", c.req.query("before") || undefined));
@@ -33,17 +35,19 @@ export function createApp(db: Database, notesDir: string): Hono {
     }
   });
 
-  // One note, by id, with the ids of the notes that link to it. Every way of opening a note (search,
-  // resurfacing, links) goes through here, so opening an old note always counts toward the bet.
+  // One note, by id, with the ids of the notes that link to it and of the notes that could not be read
+  // to find them (`unreadable`). Every way of opening a note (search, resurfacing, links) goes through
+  // here, so opening an old note always counts toward the bet.
   app.get("/api/notes/:id", (c) => {
     const id = c.req.param("id");
     let note: (Note & { backlinks: string[] }) | null;
     try {
       const read = readNote(notesDir, id);
-      note = read && { ...read, backlinks: backlinks(notesDir, read.note) };
+      note = read && { ...read, ...backlinks(notesDir, read.note) };
     } catch (err) {
+      // The log has the path and error; the answer names only the note, never a path on disk.
       console.error("open failed:", err);
-      return c.json({ error: `Could not open: ${(err as Error).message}` }, 500);
+      return c.json({ error: `Could not open “${id}”: it could not be read.` }, 500);
     }
     if (!note) return c.json({ error: `No note named “${id}”` }, 404);
 
@@ -78,9 +82,9 @@ export function createApp(db: Database, notesDir: string): Hono {
   });
 
   // Appends one thought to the note named `note`, or to today's daily note when there is none, and
-  // answers with that note as saved and its backlinks, as GET /api/notes/:id does, so the panel shows
-  // them as they are on disk; when the backlinks can't be read, the answer has none. The note must
-  // exist: a capture never creates a titled note.
+  // answers with that note as saved, its backlinks and its unreadable notes, as GET /api/notes/:id
+  // does, so the panel shows them as they are on disk; when the folder can't be listed, the answer has
+  // neither. The note must exist: a capture never creates a titled note.
   app.post("/api/captures", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { text?: unknown; note?: unknown } | null;
     if (typeof body?.text !== "string" || (body.note !== undefined && typeof body.note !== "string")) {
@@ -104,13 +108,13 @@ export function createApp(db: Database, notesDir: string): Hono {
     } catch (err) {
       console.error("recording note_captured failed:", err);
     }
-    let links: string[] | undefined;
+    let links;
     try {
       links = backlinks(notesDir, note.note);
     } catch (err) {
       console.error("reading backlinks after a capture failed:", err);
     }
-    return c.json({ ...note, backlinks: links }, 201); // JSON leaves `backlinks` out when unread
+    return c.json({ ...note, ...links }, 201); // no `backlinks` or `unreadable` when unread
   });
 
   return app;
