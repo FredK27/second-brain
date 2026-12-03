@@ -1,7 +1,15 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
-import { appendCapture, backlinks, ensureTitledNote, isOld, localDate, type Note, readNote, readToday, resurface, searchNotes } from "./notes";
+import { appendCapture, NoteError, backlinks, ensureTitledNote, isOld, localDate, type Note, readNote, readToday, resurface, searchNotes } from "./notes";
+
+// Answers a request that failed with 500. The log has the error, path and all; the answer says
+// `what` failed and why: the error's own words when it is a NoteError (they name only a note), else
+// `reason`. Never a file-system message, which can hold a path on disk.
+function failed(c: Context, log: string, what: string, reason: string, err: unknown) {
+  console.error(`${log} failed:`, err);
+  return c.json({ error: `${what}: ${err instanceof NoteError ? err.message : reason}` }, 500);
+}
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 export function createApp(db: Database, notesDir: string): Hono {
@@ -20,8 +28,7 @@ export function createApp(db: Database, notesDir: string): Hono {
     try {
       return c.json(searchNotes(notesDir, c.req.query("q") ?? "", c.req.query("before") || undefined));
     } catch (err) {
-      console.error("search failed:", err);
-      return c.json({ error: `Could not search: ${(err as Error).message}` }, 500);
+      return failed(c, "search", "Could not search", "the notes could not be read.", err);
     }
   });
 
@@ -30,8 +37,7 @@ export function createApp(db: Database, notesDir: string): Hono {
     try {
       return c.json(resurface(notesDir));
     } catch (err) {
-      console.error("resurfacing failed:", err);
-      return c.json({ error: `Could not load old notes: ${(err as Error).message}` }, 500);
+      return failed(c, "resurfacing", "Could not load old notes", "the notes could not be read.", err);
     }
   });
 
@@ -45,9 +51,7 @@ export function createApp(db: Database, notesDir: string): Hono {
       const read = readNote(notesDir, id);
       note = read && { ...read, ...backlinks(notesDir, read.note) };
     } catch (err) {
-      // The log has the path and error; the answer names only the note, never a path on disk.
-      console.error("open failed:", err);
-      return c.json({ error: `Could not open “${id}”: it could not be read.` }, 500);
+      return failed(c, "open", `Could not open “${id}”`, "it could not be read.", err);
     }
     if (!note) return c.json({ error: `No note named “${id}”` }, 404);
 
@@ -74,8 +78,7 @@ export function createApp(db: Database, notesDir: string): Hono {
     try {
       note = ensureTitledNote(notesDir, body.title);
     } catch (err) {
-      console.error("create failed:", err);
-      return c.json({ error: `Could not create: ${(err as Error).message}` }, 500);
+      return failed(c, "create", `Could not create “${body.title}”`, "the notes could not be read or written.", err);
     }
     if (!note) return c.json({ error: `Not a note title: “${body.title}”` }, 400);
     return c.json({ note });
@@ -96,8 +99,7 @@ export function createApp(db: Database, notesDir: string): Hono {
     try {
       note = appendCapture(notesDir, body.text, now, body.note);
     } catch (err) {
-      console.error("capture failed:", err);
-      return c.json({ error: `Could not save: ${(err as Error).message}` }, 500);
+      return failed(c, "capture", "Could not save", "the note could not be written.", err);
     }
     if (!note) return c.json({ error: "Nothing to save" }, 400);
 

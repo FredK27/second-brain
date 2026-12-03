@@ -8,6 +8,12 @@ import { linkTitles } from "../links";
 // A note name from the browser is never used as a path directly: readNote only reads a note whose
 // name it found in the notes folder's listing, so nothing outside the folder can be named.
 
+/**
+ * A failure whose message names only a note, never a path or a file-system error, so the API may
+ * show it as it is. Any other error thrown from here may carry a path on disk and is only logged.
+ */
+export class NoteError extends Error {}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The local date as YYYY-MM-DD. Not toISOString(): that is UTC, and a day is the owner's day. */
@@ -45,13 +51,13 @@ export function readToday(notesDir: string, now = new Date()): Note & { unreadab
  * Appends one capture to the note `into` names, or, without `into`, to today's daily note, creating
  * that with its heading first if needed. A note `into` names must already exist (found in the folder
  * listing, in any letter case): a capture never creates one, so an error is thrown when there is
- * none. The line is `- HH:MM text` in today's daily note and `- YYYY-MM-DD HH:MM text` in any other
- * note, so the day a thought was captured is never lost. A note whose text doesn't end with a
+ * none (a NoteError). The line is `- HH:MM text` in today's daily note and `- YYYY-MM-DD HH:MM
+ * text` in any other note, so the day a thought was captured is never lost. A note whose text doesn't end with a
  * newline (after a hand edit, say) gets one before the line, so the capture never joins its last
  * line; the existing text is never changed. Captures are one line: newlines become spaces.
  * Returns the note written to, or null, saving nothing, when there is no text. A note file that
- * can't be read fails the capture before anything is written, with an error naming only the note
- * (the log has the file and error). Write errors are thrown to the caller.
+ * can't be read fails the capture before anything is written, with a NoteError naming only the note
+ * (the log has the file and error). Write errors are thrown to the caller as they are.
  */
 export function appendCapture(notesDir: string, raw: string, now = new Date(), into?: string): Note | null {
   const text = raw.replace(/\r?\n/g, " ").trim();
@@ -68,13 +74,13 @@ export function appendCapture(notesDir: string, raw: string, now = new Date(), i
     }
   } else {
     const found = findNote(notesDir, into);
-    if (found === null) throw new Error(`No note named “${into}”`);
+    if (found === null) throw new NoteError(`No note named “${into}”`);
     note = found;
   }
   const stamp = note === today ? localTime(now) : `${today} ${localTime(now)}`;
   const path = join(notesDir, `${note}.md`);
   const before = readNoteFile(notesDir, note);
-  if (before === null) throw new Error(`“${note}” could not be read`);
+  if (before === null) throw new NoteError(`“${note}” could not be read`);
   const added = `${before === "" || before.endsWith("\n") ? "" : "\n"}- ${stamp} ${text}\n`;
   appendFileSync(path, added);
   return { note, text: before + added };
