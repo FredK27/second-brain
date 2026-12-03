@@ -189,13 +189,26 @@ test("a title names its note: trimmed, with characters invalid in file names rep
   expect(noteIdForTitle("   ")).toBeNull();
 });
 
-test("following a link creates the titled note with only its heading, and never overwrites it", () => {
-  expect(ensureTitledNote(notesDir, " Some Title ")).toBe("Some Title");
+test("following a link creates the titled note with its heading and created date, and never overwrites it", () => {
+  expect(ensureTitledNote(notesDir, " Some Title ", now)).toBe("Some Title");
   const path = join(notesDir, "Some Title.md");
-  expect(readFileSync(path, "utf8")).toBe("# Some Title\n\n");
+  expect(readFileSync(path, "utf8")).toBe("# Some Title\n\nCreated 2026-11-05\n\n");
   writeFileSync(path, "# Some Title\n\nedited by hand\n");
   expect(ensureTitledNote(notesDir, "Some Title")).toBe("Some Title");
   expect(readFileSync(path, "utf8")).toBe("# Some Title\n\nedited by hand\n");
+});
+
+test("a titled note records the local date it was created, not the UTC one", () => {
+  // At 23:30 in New York it is already the next day in UTC. Build the date after setting the zone.
+  // Restore the resolved zone: deleting TZ would leave New York in place for later tests.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  process.env.TZ = "America/New_York";
+  try {
+    expect(ensureTitledNote(notesDir, "Late", new Date(2026, 11, 1, 23, 30))).toBe("Late");
+    expect(readFileSync(join(notesDir, "Late.md"), "utf8")).toBe("# Late\n\nCreated 2026-12-01\n\n");
+  } finally {
+    process.env.TZ = zone;
+  }
 });
 
 test("a link to a date finds that daily note; a link can't reach outside the notes folder", () => {
@@ -224,7 +237,7 @@ test("a note is named ignoring letter case: one file, one id, and backlinks from
   expect(ensureTitledNote(notesDir, "Bob Smith")).toBe("Bob Smith");
   expect(ensureTitledNote(notesDir, "bob smith")).toBe("Bob Smith");
   expect(readdirSync(notesDir).sort()).toEqual(["2026-11-20.md", "2026-11-21.md", "Bob Smith.md"]);
-  expect(readNote(notesDir, "BOB SMITH")).toEqual({ note: "Bob Smith", text: "# Bob Smith\n\n" });
+  expect(readNote(notesDir, "BOB SMITH")?.note).toBe("Bob Smith");
   expect(backlinks(notesDir, "Bob Smith")).toEqual(["2026-11-21", "2026-11-20"]);
 });
 
@@ -233,20 +246,40 @@ test("with no notes folder nothing links anywhere", () => {
   expect(existsSync(notesDir)).toBe(false);
 });
 
-test("a daily note's created date is the date in its name; anything else has none", () => {
-  expect(createdDate("2026-11-05")).toBe("2026-11-05");
-  expect(createdDate("2026-02-30")).toBeNull();
-  expect(createdDate("Ideas")).toBeNull();
-  expect(createdDate("2026-11-5")).toBeNull();
+/** A note with no text: a daily note's created date comes from its name alone. */
+const daily = (note: string) => ({ note, text: "" });
+/** A titled note as ensureTitledNote writes it, created on `date`. */
+const titled = (note: string, date: string) => ({ note, text: `# ${note}\n\nCreated ${date}\n\n- 2026-11-30 09:00 a thought\n` });
+
+test("a daily note's created date is the date in its name, whatever its text says", () => {
+  expect(createdDate(daily("2026-11-05"))).toBe("2026-11-05");
+  expect(createdDate(daily("2026-02-30"))).toBeNull();
+  expect(createdDate(daily("2026-11-5"))).toBeNull();
+  expect(createdDate({ note: "2026-11-05", text: "# 2026-11-05\n\nCreated 2020-01-01\n" })).toBe("2026-11-05");
+});
+
+test("a titled note's created date is the Created line under its heading; without one it has none", () => {
+  expect(createdDate(titled("Ideas", "2026-11-24"))).toBe("2026-11-24");
+  expect(createdDate({ note: "Ideas", text: "# Ideas\r\n\r\nCreated 2026-11-24\r\n" })).toBe("2026-11-24");
+  expect(createdDate({ note: "Ideas", text: "# Ideas\n\nCreated 2026-11-24" })).toBe("2026-11-24");
+  expect(createdDate(daily("Ideas"))).toBeNull();
+  expect(createdDate({ note: "Ideas", text: "# Ideas\n\n" })).toBeNull(); // made before dates were recorded
+  expect(createdDate(titled("Ideas", "2026-02-30"))).toBeNull(); // not a date
+  expect(createdDate({ note: "Ideas", text: "# Ideas\n\nCreated 2026-11-24 or so\n" })).toBeNull();
+  // The same words further down the note are a thought, not the note's date.
+  expect(createdDate({ note: "Ideas", text: "# Ideas\n\n- 09:00 x\nCreated 2020-01-01\n" })).toBeNull();
+  expect(createdDate({ note: "Ideas", text: "Created 2020-01-01\n" })).toBeNull();
 });
 
 test("a note is old when it was created more than 7 days before the day it is opened", () => {
   const opened = new Date(2026, 11, 2, 9);
-  expect(isOld("2026-11-24", opened)).toBe(true); // 8 days
-  expect(isOld("2026-11-25", opened)).toBe(false); // 7 days
-  expect(isOld("2026-12-02", opened)).toBe(false); // today
-  expect(isOld("Ideas", opened)).toBe(false); // titled notes have no created date yet
-  expect(isOld("2026-11-25", new Date(2026, 11, 2, 23, 59))).toBe(false); // the time of day never counts
+  expect(isOld(daily("2026-11-24"), opened)).toBe(true); // 8 days
+  expect(isOld(daily("2026-11-25"), opened)).toBe(false); // 7 days
+  expect(isOld(daily("2026-12-02"), opened)).toBe(false); // today
+  expect(isOld(daily("2026-11-25"), new Date(2026, 11, 2, 23, 59))).toBe(false); // the time of day never counts
+  expect(isOld(titled("Ideas", "2026-11-24"), opened)).toBe(true); // 8 days
+  expect(isOld(titled("Ideas", "2026-11-25"), opened)).toBe(false); // 7 days
+  expect(isOld({ note: "Ideas", text: "# Ideas\n\n" }, opened)).toBe(false); // no recorded date: never old
 });
 
 test("a daylight saving change never shifts the 7-day rule", () => {
@@ -255,8 +288,10 @@ test("a daylight saving change never shifts the 7-day rule", () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
-    expect(isOld("2026-03-02", new Date(2026, 2, 10, 0, 30))).toBe(true); // 8 days across spring forward
-    expect(isOld("2026-10-27", new Date(2026, 10, 3, 23, 30))).toBe(false); // 7 days across fall back
+    expect(isOld(daily("2026-03-02"), new Date(2026, 2, 10, 0, 30))).toBe(true); // 8 days across spring forward
+    expect(isOld(daily("2026-10-27"), new Date(2026, 10, 3, 23, 30))).toBe(false); // 7 days across fall back
+    expect(isOld(titled("Ideas", "2026-03-02"), new Date(2026, 2, 10, 0, 30))).toBe(true);
+    expect(isOld(titled("Ideas", "2026-10-27"), new Date(2026, 10, 3, 23, 30))).toBe(false);
   } finally {
     process.env.TZ = zone;
   }
@@ -285,6 +320,13 @@ test("resurface picks exactly 3 notes older than 7 days", () => {
   expect(picked).toHaveLength(3);
   expect(new Set(picked).size).toBe(3);
   for (const id of picked) expect(oldFive).toContain(id);
+});
+
+test("resurface picks old titled notes, never undated ones or ones 7 days old", () => {
+  writeNotes(notesDir, ["2026-10-01", "Undated"]); // "Undated" has only its heading
+  writeFileSync(join(notesDir, "Plans.md"), "# Plans\n\nCreated 2026-10-28\n\n"); // 8 days before now
+  writeFileSync(join(notesDir, "Recent.md"), "# Recent\n\nCreated 2026-10-29\n\n"); // 7 days
+  expect(resurface(notesDir, now).sort()).toEqual(["2026-10-01", "Plans"]);
 });
 
 test("resurface with fewer than 3 old notes picks the ones there are", () => {
