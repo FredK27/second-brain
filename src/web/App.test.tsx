@@ -128,6 +128,24 @@ test("a word in no note shows an empty result, not an error", async () => {
   expect(alertText()).toBeNull();
 });
 
+test("an empty result for a long word wraps inside the column instead of widening the page", async () => {
+  const long = "x".repeat(200);
+  answerSearch = async () => Response.json([]);
+  await search(long);
+  const empty = [...container.querySelectorAll("p")].find((p) => p.textContent?.startsWith("No notes contain"));
+  expect(empty?.textContent).toBe(`No notes contain “${long}”.`);
+  expect(empty!.style.overflowWrap).toBe("anywhere");
+});
+
+test("a long note name in the search results wraps inside the column instead of widening the page", async () => {
+  const long = "n".repeat(200);
+  answerSearch = async () => Response.json([{ note: long, lines: ["- 09:30 cat nap"] }]);
+  await search("cat");
+  const button = results()!.querySelector("li button") as HTMLButtonElement;
+  expect(button.textContent).toBe(long);
+  expect(button.style.overflowWrap).toBe("anywhere");
+});
+
 const opened = () => container.querySelector("article[aria-label='Opened note']");
 const resultButton = () => results()!.querySelector("li button") as HTMLButtonElement;
 const click = (el: HTMLElement) => act(async () => el.click());
