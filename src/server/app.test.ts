@@ -183,7 +183,10 @@ test.skipIf(!chmodWorks)("today's note that can't be read still loads the home s
 
     const res = await capture(app, "lost?");
     expect(res.status).toBe(500);
-    expect(((await res.json()) as { error: string }).error).toStartWith("Could not save");
+    const body = await res.json();
+    expect(body).toEqual({ error: `Could not save: “${id}” could not be read` });
+    expect(JSON.stringify(body)).not.toContain(notesDir);
+    expect(JSON.stringify(body)).not.toContain(".md");
     expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
   } finally {
     logged.mockRestore();
