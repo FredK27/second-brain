@@ -116,7 +116,7 @@ test("a blank capture into a note saves nothing", () => {
 });
 
 test("today's note reads as just its heading before any capture, without creating it", () => {
-  expect(readToday(notesDir, now)).toEqual({ note: "2026-11-05", text: "# 2026-11-05\n\n" });
+  expect(readToday(notesDir, now)).toEqual({ note: "2026-11-05", text: "# 2026-11-05\n\n", unreadable: [] });
   expect(existsSync(notesDir)).toBe(false);
 });
 

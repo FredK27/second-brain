@@ -9,6 +9,7 @@ export function createApp(db: Database, notesDir: string): Hono {
   app.get("/health", (c) => c.text("ok"));
   app.get("/api/events/count", (c) => c.json(countEvents(db)));
 
+  // Today's daily note, with `unreadable` naming it when its file can't be read.
   app.get("/api/today", (c) => c.json(readToday(notesDir)));
 
   // One page of the notes containing the word in `q`, newest first, with their matching lines, as
@@ -44,8 +45,9 @@ export function createApp(db: Database, notesDir: string): Hono {
       const read = readNote(notesDir, id);
       note = read && { ...read, ...backlinks(notesDir, read.note) };
     } catch (err) {
+      // The log has the path and error; the answer names only the note, never a path on disk.
       console.error("open failed:", err);
-      return c.json({ error: `Could not open: ${(err as Error).message}` }, 500);
+      return c.json({ error: `Could not open “${id}”: it could not be read.` }, 500);
     }
     if (!note) return c.json({ error: `No note named “${id}”` }, 404);
 

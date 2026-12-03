@@ -19,6 +19,7 @@ let answerSearch: (url: string) => Promise<Response>;
 let answerOpen: (url: string) => Promise<Response>;
 let answerCreate: (body: unknown) => Promise<Response>;
 let resurfaced: string[] | { error: string };
+let todayAnswer: object;
 let resurfacedGets: number;
 const realFetch = globalThis.fetch;
 
@@ -26,8 +27,9 @@ beforeEach(async () => {
   posts = 0;
   resurfacedGets = 0;
   resurfaced = ["2026-10-01", "2026-10-09", "2026-10-15"];
+  todayAnswer = today;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    if (url === "/api/today") return Response.json(today);
+    if (url === "/api/today") return Response.json(todayAnswer);
     if (url === "/api/resurfaced") {
       resurfacedGets++;
       return Response.json(resurfaced, { status: Array.isArray(resurfaced) ? 200 : 500 });
@@ -304,6 +306,16 @@ async function reload(ids: string[]) {
     root.render(<App />);
   });
 }
+
+test("today's note that couldn't be read is named, and the rest of the home screen still loads", async () => {
+  todayAnswer = { note: "2026-11-05", text: "", unreadable: ["2026-11-05"] };
+  await reload(["2026-10-01"]);
+  expect(container.querySelector("[role=status]")?.textContent).toBe(
+    "Some notes could not be read, so they are not included: 2026-11-05.",
+  );
+  expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-01"]);
+  expect(alertText()).toBeNull();
+});
 
 test("the home screen shows the day's 3 old notes without a search", async () => {
   expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-01", "2026-10-09", "2026-10-15"]);

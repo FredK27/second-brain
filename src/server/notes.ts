@@ -29,11 +29,16 @@ function heading(date: string): string {
   return `# ${date}\n\n`;
 }
 
-/** Today's daily note; before the first capture, just its heading. Never creates the file. */
-export function readToday(notesDir: string, now = new Date()): Note {
+/**
+ * Today's daily note; before the first capture, just its heading. Never creates the file. When the
+ * file exists but can't be read, it is logged and named in `unreadable`, with no text, so the home
+ * screen still loads and says so; the file is left as it is.
+ */
+export function readToday(notesDir: string, now = new Date()): Note & { unreadable: string[] } {
   const date = localDate(now);
-  const path = dailyNotePath(notesDir, date);
-  return { note: date, text: existsSync(path) ? readFileSync(path, "utf8") : heading(date) };
+  if (!existsSync(dailyNotePath(notesDir, date))) return { note: date, text: heading(date), unreadable: [] };
+  const text = readNoteFile(notesDir, date);
+  return text === null ? { note: date, text: "", unreadable: [date] } : { note: date, text, unreadable: [] };
 }
 
 /**
@@ -90,14 +95,24 @@ function readNotes(notesDir: string): { notes: Note[]; unreadable: string[] } {
   const notes: Note[] = [];
   const unreadable: string[] = [];
   for (const note of listNotes(notesDir)) {
-    try {
-      notes.push({ note, text: readFileSync(join(notesDir, `${note}.md`), "utf8") });
-    } catch (err) {
-      console.error(`skipped note "${note}.md": could not read it:`, err);
-      unreadable.push(note);
-    }
+    const text = readNoteFile(notesDir, note);
+    if (text === null) unreadable.push(note);
+    else notes.push({ note, text });
   }
   return { notes, unreadable: unreadable.sort(newestFirst) };
+}
+
+/**
+ * The text of the note file `id` names, or null when it can't be read. The failure is logged with the
+ * file name and error: the one place an unreadable note file is skipped and logged.
+ */
+function readNoteFile(notesDir: string, id: string): string | null {
+  try {
+    return readFileSync(join(notesDir, `${id}.md`), "utf8");
+  } catch (err) {
+    console.error(`skipped note "${id}.md": could not read it:`, err);
+    return null;
+  }
 }
 
 /**

@@ -75,6 +75,8 @@ function screen(typed: string) {
 
 const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [], unreadable: [] };
 const saved = () => Promise.resolve(Response.json(note, { status: 201 }));
+/** Today's view after a save: the note and its text, never the answer's backlinks or unreadable notes. */
+const file = { note: note.note, text: note.text };
 
 test("a failed save keeps the typed text in the capture box and shows the error", async () => {
   const { state, box } = screen("hi");
@@ -86,14 +88,14 @@ test("a saved capture shows the server's note and clears the box and the error",
   const { state, box } = screen("hi");
   state.error = "Could not save: disk full";
   await createCapture(box, fakeFetch(saved).fn)("hi");
-  expect(state).toEqual({ text: "", note, opened: null, error: "" });
+  expect(state).toEqual({ text: "", note: file, opened: null, error: "" });
 });
 
 test("a save without a target replaces today's note, even with another day's on screen", async () => {
   const { state, box } = screen("hi");
   state.note = { note: "2026-11-04", text: "# 2026-11-04\n\n" };
   await createCapture(box, fakeFetch(saved).fn)("hi");
-  expect(state.note).toEqual(note);
+  expect(state.note).toEqual(file);
 });
 
 const ideas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n", backlinks: ["2026-11-02", "2026-11-01"], unreadable: ["Locked"] };
@@ -136,7 +138,7 @@ test("a save into today's note while it is open updates both views", async () =>
   state.note = { note: "2026-11-05", text: "# 2026-11-05\n\n" };
   state.opened = opened("2026-11-05");
   await createCapture(box, fakeFetch(saved).fn)("hi", "2026-11-05");
-  expect(state.note).toEqual(note);
+  expect(state.note).toEqual(file);
   expect(state.opened).toEqual({ ok: true, note });
 });
 

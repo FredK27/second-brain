@@ -71,7 +71,7 @@ test("a capture is saved to today's note within a second and records one event f
   expect(note.text).toContain(" hello\n");
   expect(backlinks).toEqual([]);
   expect(unreadable).toEqual([]);
-  expect(await (await app.request("/api/today")).json()).toEqual(note);
+  expect(await (await app.request("/api/today")).json()).toEqual({ ...note, unreadable: [] });
   expect(countEvents(db)).toEqual({ note_captured: 1, old_note_opened: 0 });
   expect(db.query("SELECT note, day FROM events").all()).toEqual([{ note: today, day: today }]);
 });
@@ -157,10 +157,40 @@ test.skipIf(!chmodWorks)("one note file that can't be read leaves search, openin
     const captured = await capture(app, "more", "Target");
     expect(captured.status).toBe(201);
     expect(await captured.json()).toMatchObject({ backlinks: ["2026-11-01"], unreadable: ["Locked"] });
+    // Opening the unreadable note itself fails, naming the note and never a path on disk.
+    const opened = await app.request("/api/notes/Locked");
+    expect(opened.status).toBe(500);
+    expect(await opened.json()).toEqual({ error: "Could not open “Locked”: it could not be read." });
   } finally {
     logged.mockRestore();
     chmodSync(locked, 0o644);
   }
+});
+
+test.skipIf(!chmodWorks)("today's note that can't be read still loads the home screen, named, and a capture into it fails without writing", async () => {
+  mkdirSync(notesDir, { recursive: true });
+  const id = localDate(new Date());
+  const path = join(notesDir, `${id}.md`);
+  writeFileSync(path, `# ${id}\n\n- 08:00 kept\n`);
+  chmodSync(path, 0o000);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const app = createApp(db, notesDir);
+    const today = await app.request("/api/today");
+    expect(today.status).toBe(200);
+    expect(await today.json()).toEqual({ note: id, text: "", unreadable: [id] });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(`${id}.md`), expect.objectContaining({ code: "EACCES" }));
+
+    const res = await capture(app, "lost?");
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toStartWith("Could not save");
+    expect(countEvents(db)).toEqual({ note_captured: 0, old_note_opened: 0 });
+  } finally {
+    logged.mockRestore();
+    chmodSync(path, 0o644);
+  }
+  expect(readdirSync(notesDir)).toEqual([`${id}.md`]);
+  expect(readFileSync(path, "utf8")).toBe(`# ${id}\n\n- 08:00 kept\n`);
 });
 
 test.skipIf(!chmodWorks)("a notes folder that can't be listed still fails search", async () => {
