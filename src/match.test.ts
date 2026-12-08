@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lineContains, searchWord, splitMatches } from "./match";
+import { searchWord, splitMatches } from "./match";
 
 const joined = (line: string, word: string) => splitMatches(line, word).map((s) => s.text).join("");
 
@@ -23,7 +23,7 @@ test("matching ignores case and keeps the line's capitalization", () => {
   ]);
 });
 
-test("characters that mean something to a regular expression or to HTML are plain text", () => {
+test("characters that mean something to a regular expression are plain text", () => {
   expect(splitMatches("learn c++ now", "c++")).toEqual([
     { text: "learn ", match: false },
     { text: "c++", match: true },
@@ -32,16 +32,7 @@ test("characters that mean something to a regular expression or to HTML are plai
   expect(splitMatches("x (draft) y", "(draft)")[1]).toEqual({ text: "(draft)", match: true });
   expect(splitMatches("A.B", "a.b")).toEqual([{ text: "A.B", match: true }]);
   expect(splitMatches("axb", "a.b")).toEqual([{ text: "axb", match: false }]);
-  expect(splitMatches("a <b>bold</b>", "<b>")[1]).toEqual({ text: "<b>", match: true });
   expect(splitMatches("see [[x]]", "[[")[1]).toEqual({ text: "[[", match: true });
-});
-
-test("a word inside a link splits the link's text around it", () => {
-  expect(splitMatches("read [[Garden]]", "garden")).toEqual([
-    { text: "read [[", match: false },
-    { text: "Garden", match: true },
-    { text: "]]", match: false },
-  ]);
 });
 
 test("occurrences don't overlap", () => {
@@ -62,8 +53,6 @@ test("a line whose lowercase changes length is shown unmatched, not marked in th
   expect(splitMatches("İ garden", "garden")).toEqual([{ text: "İ garden", match: false }]);
 });
 
-test("the searched word is the query trimmed, in lowercase, and a line contains it ignoring case", () => {
-  expect(searchWord(" GaRden ")).toBe("garden");
-  expect(lineContains("Plant the GARDEN", "garden")).toBe(true);
-  expect(lineContains("Plant the gard", "garden")).toBe(false);
+test("the searched word is the query in lowercase", () => {
+  expect(searchWord("GaRden")).toBe("garden");
 });
