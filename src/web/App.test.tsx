@@ -500,16 +500,18 @@ test("under the capture box, the home screen shows today's capture count and the
 });
 
 test("a capture updates the count without a reload, whether into today's note or an open note", async () => {
-  answerCapture = async (body) =>
-    Response.json((body as { note?: string }).note ? { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:08 hi\n", backlinks: [] } : saved, { status: 201 });
-  habitAnswer = { today: 1, streak: 1 };
+  // The count rises only when a capture reaches the server, so a count asked for before the save shows the old number.
+  let captured = 0;
+  answerCapture = async (body) => {
+    habitAnswer = { today: ++captured, streak: 1 };
+    return Response.json((body as { note?: string }).note ? { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:08 hi\n", backlinks: [] } : saved, { status: 201 });
+  };
   await type("hi");
   await press("Enter", input());
   expect(habitText()).toBe("Today: 1 captured · Streak: 1 day");
 
   answerOpen = async () => Response.json({ note: "Ideas", text: "# Ideas\n\n", backlinks: [] });
   await click(oldButtons()[0]!);
-  habitAnswer = { today: 2, streak: 1 };
   await type("hi");
   await press("Enter", input());
   expect(habitText()).toBe("Today: 2 captured · Streak: 1 day");
