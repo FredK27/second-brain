@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { searchWord, splitMatches } from "../match";
 import { type NoteFile, createCapture, isCaptureKey } from "./capture";
 import { type HabitView, createHabit, habitLine } from "./habit";
 import { NoteText, linkButton } from "./NoteText";
@@ -244,7 +245,9 @@ export function App() {
               </button>
               {hit.lines.map((line, i) => (
                 <div key={i} style={{ overflowWrap: "anywhere" }}>
-                  {line}
+                  {splitMatches(line, searchWord(found.query)).map((s, j) =>
+                    s.match ? <mark key={j}>{s.text}</mark> : s.text,
+                  )}
                 </div>
               ))}
             </li>

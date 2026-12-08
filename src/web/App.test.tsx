@@ -171,6 +171,39 @@ test("a long note name in the search results wraps inside the column instead of 
   expect(button.style.overflowWrap).toBe("anywhere");
 });
 
+const resultLine = () => results()!.querySelector("li div") as HTMLDivElement;
+const marks = () => [...resultLine().querySelectorAll("mark")].map((m) => m.textContent);
+
+test("each occurrence of the searched word in a result line is marked, ignoring case, and the line reads as before", async () => {
+  const line = "- 09:14 Plant the Garden before the GARDEN show";
+  answerSearch = async () => page([{ note: "2026-11-04", lines: [line] }]);
+  await search(" garden ");
+  expect(marks()).toEqual(["Garden", "GARDEN"]);
+  expect(resultLine().textContent).toBe(line);
+});
+
+test("a query with HTML in it is marked as text, never as markup", async () => {
+  answerSearch = async () => page([{ note: "2026-11-04", lines: ["- 09:14 the <b> tag"] }]);
+  await search("<b>");
+  expect(marks()).toEqual(["<b>"]);
+  expect(results()!.querySelector("b")).toBeNull();
+});
+
+test("a line with a link keeps its text, with the word marked inside the link", async () => {
+  answerSearch = async () => page([{ note: "2026-11-04", lines: ["- 09:14 read [[Garden]]"] }]);
+  await search("garden");
+  expect(marks()).toEqual(["Garden"]);
+  expect(resultLine().textContent).toBe("- 09:14 read [[Garden]]");
+});
+
+test("a long marked word wraps inside the column instead of widening the page", async () => {
+  const long = "x".repeat(200);
+  answerSearch = async () => page([{ note: "2026-11-04", lines: [long] }]);
+  await search(long);
+  expect(marks()).toEqual([long]);
+  expect(resultLine().style.overflowWrap).toBe("anywhere");
+});
+
 test("notes the server could not read are named above the results, which still show", async () => {
   answerSearch = async () => page([{ note: "2026-11-04", lines: ["- 09:30 cat nap"] }], 1, false, ["Locked"]);
   await search("cat");

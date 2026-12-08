@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, write
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { linkTitles } from "../links";
+import { lineContains, searchWord } from "../match";
 
 // The only code that touches the notes folder. Notes are plain markdown and the source of truth:
 // this module reads notes, and only creates a note or appends to one, never rewrites or deletes.
@@ -184,14 +185,14 @@ export type SearchPage = { total: number; hits: SearchHit[]; more: boolean; next
  * can't be listed is thrown to the caller.
  */
 export function searchNotes(notesDir: string, query: string, before?: string): SearchPage {
-  const word = query.trim().toLowerCase();
+  const word = searchWord(query);
   if (!word) return { total: 0, hits: [], more: false, next: null, unreadable: [] };
   const { notes, unreadable } = readNotes(notesDir);
   const all: { key: string; hit: SearchHit }[] = [];
   for (const note of notes) {
     const lines = note.text
       .split(/\r?\n/)
-      .filter((line) => line.toLowerCase().includes(word))
+      .filter((line) => lineContains(line, word))
       .map((line) => line.trimEnd());
     if (lines.length) all.push({ key: sortKey(note), hit: { note: note.note, lines } });
   }
