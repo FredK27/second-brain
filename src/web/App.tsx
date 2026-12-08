@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { searchWord, splitMatches } from "../match";
 import { type NoteFile, createCapture, isCaptureKey } from "./capture";
+import { everyLocalMidnight } from "./day";
 import { type HabitView, createHabit, habitLine } from "./habit";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
@@ -28,7 +29,7 @@ export function App() {
   const [found, setFound] = useState<SearchView | null>(null);
   // flushSync renders an added page before Show more moves focus into it.
   const { search, more } = useMemo(() => createSearch((update) => flushSync(() => setFound(update))), []);
-  // Today's capture count and the streak, asked for again after each capture and when the page is looked at.
+  // Today's capture count and the streak, asked for again after each capture, at local midnight and when the page is looked at.
   const [habit, setHabit] = useState<HabitView | null>(null);
   const refreshHabit = useMemo(() => createHabit(setHabit), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
@@ -92,15 +93,18 @@ export function App() {
     void refreshHabit();
   }, [refreshHabit]);
 
-  // A page left open overnight shows the new day's old notes and count the next time it is looked at.
+  // A page left open overnight shows the new day's old notes and count at local midnight, and the
+  // next time it is looked at (which also catches up a machine that slept through midnight).
   useEffect(() => {
     const onUse = () => {
       void refreshOld();
       void refreshHabit();
     };
+    const stop = everyLocalMidnight(onUse);
     window.addEventListener("focus", onUse);
     document.addEventListener("visibilitychange", onUse);
     return () => {
+      stop();
       window.removeEventListener("focus", onUse);
       document.removeEventListener("visibilitychange", onUse);
     };
