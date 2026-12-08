@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { type NoteFile, createCapture, isCaptureKey } from "./capture";
+import { type HabitView, createHabit, habitLine } from "./habit";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, createResurface, resurfaceMessage } from "./resurface";
@@ -26,6 +27,9 @@ export function App() {
   const [found, setFound] = useState<SearchView | null>(null);
   // flushSync renders an added page before Show more moves focus into it.
   const { search, more } = useMemo(() => createSearch((update) => flushSync(() => setFound(update))), []);
+  // Today's capture count and the streak, asked for again after each capture and when the page is looked at.
+  const [habit, setHabit] = useState<HabitView | null>(null);
+  const refreshHabit = useMemo(() => createHabit(setHabit), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
   const refreshOld = useMemo(() => createResurface(setOld), []);
   const openedBox = useRef<HTMLDivElement>(null);
@@ -83,16 +87,23 @@ export function App() {
     void refreshOld();
   }, [refreshOld, today?.note]);
 
-  // A page left open overnight shows the new day's old notes the next time it is looked at.
   useEffect(() => {
-    const onUse = () => void refreshOld();
+    void refreshHabit();
+  }, [refreshHabit]);
+
+  // A page left open overnight shows the new day's old notes and count the next time it is looked at.
+  useEffect(() => {
+    const onUse = () => {
+      void refreshOld();
+      void refreshHabit();
+    };
     window.addEventListener("focus", onUse);
     document.addEventListener("visibilitychange", onUse);
     return () => {
       window.removeEventListener("focus", onUse);
       document.removeEventListener("visibilitychange", onUse);
     };
-  }, [refreshOld]);
+  }, [refreshOld, refreshHabit]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -119,12 +130,18 @@ export function App() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void save(text, into);
+            if (e.key === "Enter") void save(text, into).then(refreshHabit);
             if (e.key === "Escape") e.currentTarget.blur();
           }}
           style={box}
         />
       </label>
+      {habit?.ok && <p aria-label="Capture habit">{habitLine(habit.today, habit.streak)}</p>}
+      {habit && !habit.ok && (
+        <p role="status" style={alertStyle}>
+          {habit.error}
+        </p>
+      )}
       {error && (
         <p role="alert" style={alertStyle}>
           {error}

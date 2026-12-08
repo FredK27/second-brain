@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { countEvents, openDb, recordEvent } from "./db";
+import { countEvents, eventDays, openDb, recordEvent } from "./db";
 
 test("countEvents with a day counts only that day's events, with zeros for types not seen", () => {
   const db = openDb(":memory:");
@@ -55,5 +55,19 @@ test("an app.db from before the once-per-day rule gets it on open and keeps its 
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("eventDays lists each day with an event of the type once, leaving out other types and events with no day", () => {
+  const db = openDb(":memory:");
+  try {
+    recordEvent(db, "note_captured", { day: "2026-11-12" });
+    recordEvent(db, "note_captured", { day: "2026-11-12" });
+    recordEvent(db, "note_captured", { day: "2026-11-10" });
+    recordEvent(db, "note_captured");
+    recordEvent(db, "old_note_opened", { note: "2026-10-01", day: "2026-11-11" });
+    expect(eventDays(db, "note_captured")).toEqual(new Set(["2026-11-12", "2026-11-10"]));
+  } finally {
+    db.close();
   }
 });

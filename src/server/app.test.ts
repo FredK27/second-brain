@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { createApp } from "./app";
 import { countEvents, openDb, recordEvent } from "./db";
-import { localDate } from "./notes";
+import { statsReport } from "../../scripts/stats";
+import { ensureTitledNote, localDate } from "./notes";
 
 let dir: string;
 let notesDir: string;
@@ -57,6 +58,22 @@ test("an app.db from before the note and day columns upgrades in place", () => {
   } finally {
     upgraded.close();
   }
+});
+
+test("the capture habit counts captures into today's note and an open note alike, as stats does, and survives a restart", async () => {
+  const app = createApp(db, notesDir);
+  const habit = async (a = app) => (await (await a.request("/api/habit")).json()) as { today: number; streak: number };
+  expect(await habit()).toEqual({ today: 0, streak: 0 });
+  const ideas = ensureTitledNote(notesDir, "Ideas");
+  expect((await capture(app, "one")).status).toBe(201);
+  expect((await capture(app, "two", ideas!)).status).toBe(201);
+  expect(await habit()).toEqual({ today: 2, streak: 1 });
+  const todayRow = statsReport(db).split("\n").find((row) => row.startsWith(localDate(new Date())));
+  expect(todayRow).toMatch(/^\S+\s+2\s/); // `captured` for today in `bun run stats`
+
+  db.close();
+  db = openDb(join(dir, "app.db"));
+  expect(await habit(createApp(db, notesDir))).toEqual({ today: 2, streak: 1 });
 });
 
 test("a capture is saved to today's note within a second and records one event for today", async () => {

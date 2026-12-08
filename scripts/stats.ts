@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type EventType, countEvents, openDb } from "../src/server/db";
-import { localDate } from "../src/server/notes";
+import { lastDays } from "../src/server/habit";
 
 const DAYS = 14;
 
@@ -15,16 +15,9 @@ const COLUMNS = { captured: "note_captured", old_opened: "old_note_opened" } as 
   EventType
 >;
 
-/** The `n` local dates ending with `today`, oldest first. Calendar arithmetic, so DST changes don't skip or repeat a day. */
-export function lastDays(today: Date, n = DAYS): string[] {
-  return Array.from({ length: n }, (_, i) =>
-    localDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (n - 1 - i))),
-  );
-}
-
 /** The full `bun run stats` output for the 14 local days ending with `today`. */
 export function statsReport(db: Database, today = new Date()): string {
-  const rows = lastDays(today).map((day) => {
+  const rows = lastDays(today, DAYS).map((day) => {
     const counts = countEvents(db, { day });
     return { day, captured: counts[COLUMNS.captured], old_opened: counts[COLUMNS.old_opened] };
   });

@@ -67,3 +67,9 @@ export function countEvents(db: Database, { day }: { day?: string } = {}): Recor
   }
   return counts;
 }
+
+/** The local dates (YYYY-MM-DD) with at least one event of `type`. Events recorded without a day are left out. */
+export function eventDays(db: Database, type: EventType): Set<string> {
+  const rows = db.query("SELECT DISTINCT day FROM events WHERE type = ? AND day IS NOT NULL").all(type) as { day: string }[];
+  return new Set(rows.map((r) => r.day));
+}
