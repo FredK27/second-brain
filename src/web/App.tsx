@@ -65,12 +65,18 @@ export function App() {
     (results.current?.querySelectorAll(":scope > li > button")[shown] as HTMLElement | undefined)?.focus();
   };
 
+  // Today's note loads on first render and again whenever the page checks for a new day (below).
+  const refreshToday = useMemo(
+    () => () =>
+      fetch("/api/today")
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
+        .then((answer: NoteFile & { unreadable?: string[] }) => setToday(answer))
+        .catch((err: Error) => setError(`Could not load today's note: ${err.message}`)),
+    [],
+  );
   useEffect(() => {
-    fetch("/api/today")
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
-      .then((answer: NoteFile & { unreadable?: string[] }) => setToday(answer))
-      .catch((err: Error) => setError(`Could not load today's note: ${err.message}`));
-  }, []);
+    void refreshToday();
+  }, [refreshToday]);
 
 
   // A capture into the open note is the only thing that changes its text while it stays open: then
@@ -84,7 +90,7 @@ export function App() {
     shown.current = note;
   }, [opened]);
 
-  // The day's old notes load on first render, and again when a capture rolls today's note over to a new date.
+  // The day's old notes load on first render, and again when today's note rolls over to a new date.
   useEffect(() => {
     void refreshOld();
   }, [refreshOld, today?.note]);
@@ -93,10 +99,11 @@ export function App() {
     void refreshHabit();
   }, [refreshHabit]);
 
-  // A page left open overnight shows the new day's old notes and count at local midnight, and the
-  // next time it is looked at (which also catches up a machine that slept through midnight).
+  // A page left open overnight shows the new day's note, old notes and count at local midnight, and
+  // the next time it is looked at (which also catches up a machine that slept through midnight).
   useEffect(() => {
     const onUse = () => {
+      void refreshToday();
       void refreshOld();
       void refreshHabit();
     };
@@ -108,7 +115,7 @@ export function App() {
       window.removeEventListener("focus", onUse);
       document.removeEventListener("visibilitychange", onUse);
     };
-  }, [refreshOld, refreshHabit]);
+  }, [refreshToday, refreshOld, refreshHabit]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
