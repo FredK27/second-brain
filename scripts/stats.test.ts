@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, recordEvent } from "../src/server/db";
 import { localDate } from "../src/server/notes";
-import { lastDays, statsReport } from "./stats";
+import { lastDays } from "../src/server/habit";
+import { statsReport } from "./stats";
 
 test("with no database at all, stats prints 14 zero rows and zero totals, and creates no file", () => {
   const empty = mkdtempSync(join(tmpdir(), "stats-test-"));
@@ -66,7 +67,7 @@ test("the 14 days stay consecutive across a DST change", () => {
   const saved = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = "America/New_York";
   try {
-    expect(lastDays(new Date(2026, 2, 10))).toEqual([
+    expect(lastDays(new Date(2026, 2, 10), 14)).toEqual([
       ...Array.from({ length: 4 }, (_, i) => `2026-02-${25 + i}`),
       ...Array.from({ length: 10 }, (_, i) => `2026-03-${String(i + 1).padStart(2, "0")}`),
     ]);

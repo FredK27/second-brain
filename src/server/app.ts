@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { countEvents, recordEvent } from "./db";
+import { captureHabit } from "./habit";
 import { appendCapture, MissingNoteError, NoteError, backlinks, ensureTitledNote, isOld, localDate, type Note, readNote, readToday, resurface, searchNotes } from "./notes";
 
 // Answers a request that failed with 500 and logs the error, path and all; or, when the error says
@@ -23,6 +24,16 @@ export function createApp(db: Database, notesDir: string): Hono {
 
   // Today's daily note, with `unreadable` naming it when its file can't be read.
   app.get("/api/today", (c) => c.json(readToday(notesDir)));
+
+  // Today's capture count and the capture streak for the home screen, as { today, streak }: the same
+  // `note_captured` events, counted the same way, as `bun run stats`.
+  app.get("/api/habit", (c) => {
+    try {
+      return c.json(captureHabit(db));
+    } catch (err) {
+      return failed(c, "habit", "Could not count captures", "the app's data could not be read.", err);
+    }
+  });
 
   // One page of the notes containing the word in `q`, newest first, with their matching lines, as
   // { total, hits, more, next, unreadable }; `before` (the previous page's `next`) asks for the next page,

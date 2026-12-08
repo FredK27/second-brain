@@ -21,6 +21,8 @@ let answerCreate: (body: unknown) => Promise<Response>;
 let resurfaced: { notes: string[]; unreadable: string[] } | { error: string };
 let todayAnswer: object;
 let resurfacedGets: number;
+let habitAnswer: object;
+let habitGets: number;
 const realFetch = globalThis.fetch;
 
 beforeEach(async () => {
@@ -28,7 +30,13 @@ beforeEach(async () => {
   resurfacedGets = 0;
   resurfaced = { notes: ["2026-10-01", "2026-10-09", "2026-10-15"], unreadable: [] };
   todayAnswer = today;
+  habitAnswer = { today: 0, streak: 0 };
+  habitGets = 0;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url === "/api/habit") {
+      habitGets++;
+      return Response.json(habitAnswer);
+    }
     if (url === "/api/today") return Response.json(todayAnswer);
     if (url === "/api/resurfaced") {
       resurfacedGets++;
@@ -482,4 +490,48 @@ test("with a note open, a capture goes into it and shows there, scrolled into vi
   await press("Enter", input());
   expect(bodies.at(-1)).toEqual({ text: "hi" });
   expect(noteText()).toBe(saved.text);
+});
+
+const habitText = () => container.querySelector("[aria-label='Capture habit']")?.textContent;
+
+test("under the capture box, the home screen shows today's capture count and the streak", async () => {
+  expect(habitText()).toBe("Today: 0 captured · Streak: 0 days");
+  expect(container.querySelector("label")?.nextElementSibling?.getAttribute("aria-label")).toBe("Capture habit");
+});
+
+test("a capture updates the count without a reload, whether into today's note or an open note", async () => {
+  answerCapture = async (body) =>
+    Response.json((body as { note?: string }).note ? { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:08 hi\n", backlinks: [] } : saved, { status: 201 });
+  habitAnswer = { today: 1, streak: 1 };
+  await type("hi");
+  await press("Enter", input());
+  expect(habitText()).toBe("Today: 1 captured · Streak: 1 day");
+
+  answerOpen = async () => Response.json({ note: "Ideas", text: "# Ideas\n\n", backlinks: [] });
+  await click(oldButtons()[0]!);
+  habitAnswer = { today: 2, streak: 1 };
+  await type("hi");
+  await press("Enter", input());
+  expect(habitText()).toBe("Today: 2 captured · Streak: 1 day");
+});
+
+test("coming back to the page asks for the count again, so a new day shows without a reload", async () => {
+  expect(habitGets).toBe(1);
+  habitAnswer = { today: 0, streak: 3 };
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(habitGets).toBe(2);
+  expect(habitText()).toBe("Today: 0 captured · Streak: 3 days");
+});
+
+test("a count that can't be loaded says why, under the capture box", async () => {
+  habitAnswer = { error: "Could not count captures: the app's data could not be read." };
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(habitText()).toBeUndefined();
+  expect(container.querySelector("label")?.nextElementSibling?.textContent).toBe(
+    "Could not count captures: the app's data could not be read.",
+  );
 });
