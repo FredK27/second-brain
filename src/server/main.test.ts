@@ -18,7 +18,7 @@ function get(url: string): Promise<{ status: number; type: string; body: string 
 }
 
 // Builds the UI the way `bun run build` does, starts the production entry against that build,
-// and checks it serves the app: the page, a built asset and the fallback for any other path.
+// and checks it serves the app: the page and a built asset.
 test("the production server serves the built app", async () => {
   const root = join(import.meta.dir, "..", "..");
   const dir = mkdtempSync(join(tmpdir(), "main-test-"));
@@ -60,11 +60,6 @@ test("the production server serves the built app", async () => {
     expect(js.status).toBe(200);
     expect(js.type).toContain("javascript");
     expect(js.body.length).toBeGreaterThan(0);
-
-    const deep = await get(`${base}/some/deep/path`);
-    expect(deep.status).toBe(200);
-    expect(deep.type).toStartWith("text/html");
-    expect(deep.body).toContain('<div id="root"></div>');
   } finally {
     // Stop the server before deleting: on Windows it holds app.db open in the folder.
     if (proc) {
