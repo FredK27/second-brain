@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { searchWord, splitMatches } from "../match";
-import { type NoteFile, createCapture, isCaptureKey } from "./capture";
+import { createCapture, isCaptureKey } from "./capture";
 import { everyLocalMidnight } from "./day";
 import { type HabitView, createHabit, habitLine } from "./habit";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
 import { type ResurfaceView, createResurface, resurfaceMessage } from "./resurface";
 import { type SearchView, countMessage, createSearch, unreadableMessage } from "./search";
+import { type TodayView, createToday } from "./today";
 
 const alertStyle = { color: "crimson", overflowWrap: "anywhere" } as const;
 const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize: "1rem", padding: "0.5rem" } as const;
@@ -16,13 +17,15 @@ const box = { display: "block", width: "100%", boxSizing: "border-box", fontSize
 // note when one is open), the day's old notes, search, and the note opened from an old note, a
 // search result, a `[[link]]` or a backlink.
 export function App() {
-  // Today's note as /api/today answers it, with `unreadable` naming it when its file couldn't be read.
-  const [today, setToday] = useState<(NoteFile & { unreadable?: string[] }) | null>(null);
+  // Today's note and why its latest reload failed. It loads on first render and again whenever the
+  // page checks for a new day (below); a saved capture into it is shown, and no older reload replaces it.
+  const [today, setToday] = useState<TodayView>({ note: null, error: "" });
+  const { refresh: refreshToday, saved: savedToday } = useMemo(() => createToday(setToday), []);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const [opened, setOpened] = useState<OpenView | null>(null);
-  const save = useMemo(() => createCapture({ setText, setToday, setOpened, setError }), []);
+  const save = useMemo(() => createCapture({ setText, savedToday, setOpened, setError }), []);
   // With a note open, a capture goes into it; otherwise into today's daily note.
   const into = opened?.ok ? opened.note.note : undefined;
   const [query, setQuery] = useState("");
@@ -65,19 +68,9 @@ export function App() {
     (results.current?.querySelectorAll(":scope > li > button")[shown] as HTMLElement | undefined)?.focus();
   };
 
-  // Today's note loads on first render and again whenever the page checks for a new day (below).
-  const refreshToday = useMemo(
-    () => () =>
-      fetch("/api/today")
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
-        .then((answer: NoteFile & { unreadable?: string[] }) => setToday(answer))
-        .catch((err: Error) => setError(`Could not load today's note: ${err.message}`)),
-    [],
-  );
   useEffect(() => {
     void refreshToday();
   }, [refreshToday]);
-
 
   // A capture into the open note is the only thing that changes its text while it stays open: then
   // the new last line is scrolled into view. Scrolling never moves focus, so it stays in the capture box.
@@ -93,7 +86,7 @@ export function App() {
   // The day's old notes load on first render, and again when today's note rolls over to a new date.
   useEffect(() => {
     void refreshOld();
-  }, [refreshOld, today?.note]);
+  }, [refreshOld, today.note?.note]);
 
   useEffect(() => {
     void refreshHabit();
@@ -129,10 +122,15 @@ export function App() {
 
   return (
     <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
-      <NoteText text={today?.text ?? ""} onLink={(title) => void follow(title)} />
-      {unreadableMessage(today?.unreadable ?? []) && (
+      <NoteText text={today.note?.text ?? ""} onLink={(title) => void follow(title)} />
+      {unreadableMessage(today.note?.unreadable ?? []) && (
         <p role="status" style={{ overflowWrap: "anywhere" }}>
-          {unreadableMessage(today?.unreadable ?? [])}
+          {unreadableMessage(today.note?.unreadable ?? [])}
+        </p>
+      )}
+      {today.error && (
+        <p role="alert" style={alertStyle}>
+          {today.error}
         </p>
       )}
       <label style={{ display: "block", overflowWrap: "anywhere" }}>

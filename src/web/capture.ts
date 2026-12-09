@@ -57,7 +57,8 @@ export async function submitCapture(text: string, into?: string, fetchFn: typeof
 /** The screen state a save updates: React's setters, so text updates see the box as it is now. */
 export type CaptureBox = {
   setText: (update: (current: string) => string) => void;
-  setToday: (update: (today: NoteFile | null) => NoteFile | null) => void;
+  /** Today's view, which decides whether the saved note is today's. */
+  savedToday: (file: NoteFile, into?: string) => void;
   setOpened: (update: (opened: OpenView | null) => OpenView | null) => void;
   setError: (error: string) => void;
 };
@@ -82,13 +83,11 @@ export function createCapture(
     // The server's copy of the note and its backlinks, never one taken before the request; without
     // backlinks in the answer, the open's backlinks and unreadable notes stay, so both always come
     // from one read. Views are matched by id, so a note opened while the save was in flight is left alone.
+    const saved = result.note;
     // Today's view takes only the note and text: the answer's `unreadable` is about its backlinks, and
     // a saved capture means today's file was read, so a notice that it couldn't be is cleared.
-    const saved = result.note;
-    const file = { note: saved.note, text: saved.text };
-    if (into === undefined) box.setToday(() => file); // also rolls over to a new day at midnight
-    else {
-      box.setToday((today) => (today?.note === file.note ? file : today));
+    box.savedToday({ note: saved.note, text: saved.text }, into);
+    if (into !== undefined) {
       const links = saved.backlinks && { backlinks: saved.backlinks, unreadable: saved.unreadable ?? [] };
       const note = { note: saved.note, text: saved.text, ...links };
       box.setOpened((o) => (o?.ok && o.note.note === saved.note ? { ok: true, note: { ...o.note, ...note } } : o));
