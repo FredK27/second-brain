@@ -5,6 +5,7 @@ const nov5 = { note: "2026-11-05", text: "# 2026-11-05\n\n" };
 const captured = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n" };
 const failed = () => new Response("oops", { status: 500, statusText: "Internal Server Error" });
 const failure = "Could not load today's note: 500 Internal Server Error";
+const malformed = "Could not load today's note: 200 ";
 
 /** A fetch whose answers the test gives by hand, in any order: `answer[i]` answers the i-th request. */
 function held() {
@@ -30,6 +31,19 @@ test("today's note comes from the server, and a failed or unreachable load says 
   expect(await fetchToday(offline)).toEqual({ ok: false, error: "Could not load today's note: offline" });
 });
 
+test("an OK answer without a string note and text is a failed load", async () => {
+  const bodies = [
+    Response.json({ text: nov5.text }),
+    Response.json({ note: nov5.note }),
+    Response.json({ ...nov5, note: 5 }),
+    Response.json({ ...nov5, text: null }),
+    new Response("<html>not json</html>"),
+  ];
+  for (const res of bodies) {
+    expect(await fetchToday((async () => res) as unknown as typeof fetch)).toEqual({ ok: false, error: malformed });
+  }
+});
+
 test("a failed reload keeps the note on screen and says why; the next one that succeeds clears it", async () => {
   const { fetchFn, answer } = held();
   const t = today(fetchFn);
@@ -41,6 +55,8 @@ test("a failed reload keeps the note on screen and says why; the next one that s
   await load(Response.json(nov5));
   await load(failed());
   expect(t.shown.at(-1)).toEqual({ note: nov5, error: failure });
+  await load(Response.json({ note: nov5.note }));
+  expect(t.shown.at(-1)).toEqual({ note: nov5, error: malformed });
   await load(Response.json(captured));
   expect(t.shown.at(-1)).toEqual({ note: captured, error: "" });
 });
