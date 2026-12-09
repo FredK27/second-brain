@@ -10,7 +10,7 @@
 - Start (production mode): `bun run start` builds the UI, then runs one Bun process serving the API and the built UI, reading the port from `PORT` (default 3030), bound to `127.0.0.1`
 - Build the UI: `bun run build` (into `dist/`)
 - Health: `GET /health` answers `200 ok` once the app is ready
-- Test everything: `bun run check` (`tsc --noEmit`, then `bun test`). CI runs exactly this.
+- Test everything: `bun run check` (`tsc --noEmit`, then `bun test`, whose `src/server/main.test.ts` builds the UI and starts the production server against it). CI runs exactly this.
 - The bet's command: `bun run stats`
 
 ## Shape
