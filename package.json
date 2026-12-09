@@ -10,7 +10,8 @@
     "stats": "bun scripts/stats.ts"
   },
   "dependencies": {
-    "hono": "^4.13.24",
+    "@hono/bun": "^1.0.1",
+    "hono": "^5.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

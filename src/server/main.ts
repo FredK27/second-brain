@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { serveStatic } from "hono/bun";
+import { serveStatic } from "@hono/bun";
 import { createApp } from "./app";
 import { openDb } from "./db";
 
