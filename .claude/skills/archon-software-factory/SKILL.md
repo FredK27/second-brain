@@ -23,8 +23,8 @@ land gate, land, landed check, discoveries drain. Each stage is one Archon run o
 leaves an **ask**; the answer starts what follows. To **land** is to merge the change into
 its landing branch.
 
-You operate it for a person. You are an operator too: answer what their standing direction
-already decides, and bring them only what is theirs.
+You operate it for a person. Until they tell you which asks you may answer, bring every
+ask to them.
 
 Route by intent:
 
@@ -33,12 +33,14 @@ Route by intent:
 | Know where an item is, why it does not move, or split a large one | `items.md` |
 | Answer an ask, or read the report on a pull request | `asks.md` |
 | Start a session, order work, pause, or handle a pack update | this file |
-| Set the pack up or change a setting | The README in the pack's repository. `archon plugin list` shows where the pack came from; the installed copy holds the same file. |
+| Notice a rule the person keeps applying by hand, and suggest it as a policy or ruling | `policies.md` |
+| Set the pack up or change a setting | The README at https://github.com/dynamous-community/archon-software-factory. To set models, copy `.pack/models/recommended.yaml` (or `claude-only.yaml`) from there to a file of the person's own and point `--config` at the copy; the installed pack's copy changes on a pack update. |
 | Use an Archon command this skill does not teach (resume, cancel, wait, logs) | the `archon-cli` skill |
 
 - Run every command from the project's checkout; the directory selects the project.
 - In run lists a stage reads as `dynamous-community/archon-software-factory:<stage>`, or as the bare stage name when the pack is run from a folder. Other packs' runs and items share the lists: a factory item is one whose runs include `order`.
 - Answer and rule with `--as <a name for yourself>`, the same name every time, so the record says who decided.
+- On routine work, watch for answers the person keeps giving the same way, overrules, and documents no policy names. Suggest a policy or ruling when you see one (`policies.md`); never write one unasked.
 
 ## Each time a session starts
 
@@ -81,16 +83,22 @@ it, ask; do not guess a path.
 ```
 
 ```bash
-archon trigger fire --config <bindings-dir>/<the order file> --inputs order.json
+archon trigger fire --config ~/.archon/bindings/<owner>/<name>/<the order file> --inputs order.json
 # one issue, with no file:
-archon trigger fire --config <bindings-dir>/<the order file> --input key=issue-123 --input source=<issue url>
+archon trigger fire --config ~/.archon/bindings/<owner>/<name>/<the order file> --input key=issue-123 --input source=<issue url>
 ```
 
 `key` and one of `source` or `text` are required. A run reads the item as it was ordered:
 an edit or a comment on the issue after the order reaches no later stage. Before ordering,
 check that the issue states the problem, the desired outcome and what acceptance looks like.
-A thin item produces a confident answer to the wrong question; fix the issue first.
+A thin item produces a confident answer to the wrong question. When the issue lacks one of
+these, suggest how to improve it; edit it only when the person agrees.
 
+- **A PRD, an epic or any large piece of work.** Order it whole, as one item: its text or
+  the issue that holds it. Do not cut it into orders yourself. Triage judges whether it is one
+  change, split cuts it into members and link orders them; cutting it yourself skips all three,
+  and nothing then records how the pieces relate. If the person wants it cut a particular way,
+  put that in the order's `text` for split to follow.
 - **Several items.** One order file and one fire per item, or one work order that lists
   them: `{ "key": "wo-12", "land_on": "", "items": [{ "key": "issue-41", "source": "..." },
   { "key": "issue-42", "source": "...", "depends_on": "issue-41" }] }`. Each member is
@@ -111,10 +119,20 @@ A thin item produces a confident answer to the wrong question; fix the issue fir
 - **The label as a review.** With the `inspect-on-label` binding set up the same way, adding
   the label `factory-review` to a pull request someone else proposed starts `inspect` on
   `pr-<number>`: it posts its report on the pull request and changes nothing in it.
+- **A backlog drain.** Fire the drain file with a new key, such as
+  `--input key=drain-<date>`. It judges the open issues it has no judgment for, chooses what
+  to take now, and records the list, asks (`approve`, `edit` with the changes in the answer,
+  `skip`) or orders it, as the `drain` setting says. Approved picks are ordered as members
+  of the drain's item. A second ask lists open issues judged to close; approving it closes them.
 - **`depends_on`** in an order, or on a member, states what the person already knows must
   land first. The link stage takes it as given: the item waits and goes on by itself when
   it has landed.
   `items.md` says how to read a waiting item.
+- **Priority.** When the person says an item or a work order is urgent, give it priority:
+  `archon workflow priority --item <key>`, any time, also before it is ordered. At every
+  stage its queued starts, and those of every item part of it, start before ordinary queued
+  starts; nothing running is stopped for it. `--clear` takes it back. Give priority only
+  when the person asks: when everything has it, nothing does.
 
 ## Pause and resume
 
@@ -127,26 +145,28 @@ or when spend must stop. Nothing lifts it on a timer, so say who must lift it.
 
 Follow "Update the pack" in the README, in this order:
 
-1. `archon hold set --reason "updating the pack"`, and wait until `archon workflow status`
+1. `archon hold set`, and wait until `archon workflow status`
    shows no start queued. If the pack was already updated without a hold, set it now and go on.
 2. `archon plugin update dynamous-community/archon-software-factory`.
-3. `archon pack bindings dynamous-community/archon-software-factory --force` with the same `--repo`,
-   `--host`, `--run-as`, `--cwd`, `--out` and `--config` setup used. They are in the README's setup
-   step and in the binding files setup wrote; if you cannot find them, ask. Do not guess.
+3. `archon pack bindings dynamous-community.archon-software-factory --repo <the same repo> --force`,
+   from the project's checkout, with any other flag setup passed (`--host`, `--config`, `--labellers` and so on).
+   The binding files setup wrote show the host and config they carry; if you cannot tell, ask.
 4. Run every `archon trigger add` line it prints. A file with the same name replaces the old one.
 5. Delete from Archon's triggers directory only the files an earlier `pack bindings` run
    wrote for this repository that are not in the new list. Leave every other file.
 6. `archon trigger check`, and fix what it reports.
 7. `archon hold lift`, then check that what the hold kept has started.
-8. `archon skill add --pack dynamous-community/archon-software-factory`, to replace this skill.
+8. `archon skill add --pack dynamous-community/archon-software-factory ~`, to replace this skill (leave out `~` when it is installed in the project).
 
 Runs that started before the update finish on the pack revision they started with.
 
 ## What the pack does not do yet
 
-- Nothing enters on its own: every item is ordered by an operator, by hand or by label.
+- Nothing enters on its own unless the project sets `drain: auto`: every item is ordered by
+  an operator, by hand, by label, or by approving a drain's list.
 - The link stage waits only on a member of the item's work order or on what its order
-  states; an outside item it names as `would_wait` and does not wait on.
+  states; an outside item it names as `would_wait` and does not wait on. A member on the
+  same files as another it names as `would_follow` (shadow) and does not wait on.
 - A waiting item is told when what it waits on ends, not when it only sits.
 - A work order is reported once, when its last member is done (`order-done`; the report is in
   that run's result and a notice). A member ended by hand starts no report: start
@@ -157,6 +177,8 @@ Runs that started before the update finish on the pack revision they started wit
 - Nothing lands without an answer unless the project set `land_gate: policy`.
 - A split member that waits on a ruling or a signal starts only when the split runs
   again, and a split does not create the landing branch.
+- With a tracker, split members are filed as issues unless the project set
+  `member_issues: off`; the issue the item came from closes when the order is reported (a PRD stays open for its verdict).
 - Changes built side by side can conflict; the later one goes back to its builder.
 - The discoveries drain files nothing without a tracker.
 - A review may attach a screenshot to a finding; no real report has carried one yet.

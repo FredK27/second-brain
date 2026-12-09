@@ -4,12 +4,12 @@ Read with the `archon-software-factory` skill. Run every command from the projec
 
 ## Answering asks
 
-Yours to answer: an ask the person's standing direction already decides, where the attend
-stage's advice (below) names an option and does not say `escalate`. The person's: any ask
-about landing unless they told you which changes you may land; an ask whose answer adds or
-changes something public (a format, an API, a stored shape); an ask the advice escalates;
-and any ask on an item where a stage was already overruled. The project's rules for this
-are in its attend policy: the file the `attend_policy` setting names in
+Until the person tells you which asks you may answer, bring every ask to them, with the
+attend stage's advice (below). Once they have told you, answer only those, and still bring
+them any ask about landing unless they named which changes you may land; an ask whose answer
+adds or changes something public (a format, an API, a stored shape); an ask the advice
+escalates; and any ask on an item where a stage was already overruled. The project's rules
+for this are in its attend policy: the file the `attend_policy` setting names in
 `.archon/packs/dynamous-community.archon-software-factory.yaml`. Read it once a session.
 
 ```bash
@@ -48,12 +48,13 @@ Except for plan and split, each stage declares its options, so `archon workflow 
 | `build` | On a triage ask: the item is built as it stands; the link stage starts, then plan. |
 | `split` | On a triage ask: the split stage cuts the item into members. |
 | `start-anyway` | On a link ask: the link stage stops waiting and plan starts. |
-| `drop` | The pull request is closed without merging. The item ends. |
+| `drop` | The item ends. On a delivery or landing ask, the pull request is closed without merging first; a triage or link ask has none. |
 | `reshape` | The pull request is closed without merging and its branch kept. Nothing more is built until the item is shaped and ordered again. |
 
 When a run left several asks, answer all of them: the start happens when the last one is
-answered. For delivery and landing asks, every answer must choose the same option, or
-nothing starts. `archon workflow answer` prints what it started, or that nothing started.
+answered. A delivery or land run leaves one ask that lists all its questions, because answers
+that chose different options start nothing: choose one option and answer each question in
+your words. `archon workflow answer` prints what it started, or that nothing started.
 Without an answer an item gets three check rounds and three host reads since it was last
 planned; the third that would return the change asks instead (`archon workflow runs --item
 <key>` shows the limits). After one `send-back` or `one-more-round` on top of those, prefer
@@ -87,7 +88,7 @@ ask as one an agent may answer without the person; it is recorded only, so today
 you what the policy would allow and nothing answers by itself. The policy is the file the
 `attend_policy` setting names: the person edits it to change what an agent may do alone.
 
-An ask that is already answered no longer shows in attention. Its question, context and recommendation are in the asking run's result: `archon workflow get <run id> --json`, under `terminal_record.returns.value.asks`.
+An ask that is already answered no longer shows in attention. Its question, context and recommendation are in the asking run's result: `archon workflow get <run id> --json --verbose`, under `terminal_record.returns.value.asks`.
 
 ## Reading the report
 
