@@ -62,11 +62,12 @@ test("an unreachable server returns an error", async () => {
 
 // The screen as App.tsx holds it: `text` is what is in the capture box. The fake setters behave
 // like React's, so these tests read the same updates App.tsx applies.
+// `today` records what is handed to today's view, which decides whether it is today's note (today.test.ts).
 function screen(typed: string) {
-  const state = { text: typed, note: null as NoteFile | null, opened: null as OpenView | null, error: "" };
+  const state = { text: typed, today: [] as [NoteFile, string?][], opened: null as OpenView | null, error: "" };
   const box = {
     setText: (update: (current: string) => string) => (state.text = update(state.text)),
-    setToday: (update: (today: NoteFile | null) => NoteFile | null) => (state.note = update(state.note)),
+    savedToday: (file: NoteFile, into?: string) => state.today.push([file, into]),
     setOpened: (update: (opened: OpenView | null) => OpenView | null) => (state.opened = update(state.opened)),
     setError: (error: string) => (state.error = error),
   };
@@ -75,27 +76,20 @@ function screen(typed: string) {
 
 const note = { note: "2026-11-05", text: "# 2026-11-05\n\n- 09:07 hi\n", backlinks: [], unreadable: [] };
 const saved = () => Promise.resolve(Response.json(note, { status: 201 }));
-/** Today's view after a save: the note and its text, never the answer's backlinks or unreadable notes. */
+/** What a save hands today's view: the note and its text, never the answer's backlinks or unreadable notes. */
 const file = { note: note.note, text: note.text };
 
 test("a failed save keeps the typed text in the capture box and shows the error", async () => {
   const { state, box } = screen("hi");
   await createCapture(box, fakeFetch(() => Promise.resolve(Response.json({ error: "Could not save: disk full" }, { status: 500 }))).fn)("hi");
-  expect(state).toEqual({ text: "hi", note: null, opened: null, error: "Could not save: disk full" });
+  expect(state).toEqual({ text: "hi", today: [], opened: null, error: "Could not save: disk full" });
 });
 
 test("a saved capture shows the server's note and clears the box and the error", async () => {
   const { state, box } = screen("hi");
   state.error = "Could not save: disk full";
   await createCapture(box, fakeFetch(saved).fn)("hi");
-  expect(state).toEqual({ text: "", note: file, opened: null, error: "" });
-});
-
-test("a save without a target replaces today's note, even with another day's on screen", async () => {
-  const { state, box } = screen("hi");
-  state.note = { note: "2026-11-04", text: "# 2026-11-04\n\n" };
-  await createCapture(box, fakeFetch(saved).fn)("hi");
-  expect(state.note).toEqual(file);
+  expect(state).toEqual({ text: "", today: [[file, undefined]], opened: null, error: "" });
 });
 
 const ideas = { note: "Ideas", text: "# Ideas\n\n- 2026-11-05 09:07 hi\n", backlinks: ["2026-11-02", "2026-11-01"], unreadable: ["Locked"] };
@@ -103,14 +97,12 @@ const opened = (id: string): OpenView => ({ ok: true, note: { note: id, text: `#
 
 test("a save into the open note posts its id and shows the server's note and backlinks there", async () => {
   const { state, box } = screen("hi");
-  const today = { note: "2026-11-05", text: "# 2026-11-05\n\n" };
-  state.note = today;
   state.opened = opened("Ideas");
   const f = fakeFetch(() => Promise.resolve(Response.json(ideas, { status: 201 })));
   await createCapture(box, f.fn)("hi", "Ideas");
   expect(f.calls[0]).toEqual(["/api/captures", expect.objectContaining({ body: '{"text":"hi","note":"Ideas"}' })]);
   expect(state.opened).toEqual({ ok: true, note: ideas });
-  expect(state.note).toBe(today);
+  expect(state.today).toEqual([[{ note: ideas.note, text: ideas.text }, "Ideas"]]);
   expect(state.text).toBe("");
 });
 
@@ -133,12 +125,11 @@ test("a save into the open note leaves alone a different note opened while it wa
   expect(state.opened).toEqual(opened("Other"));
 });
 
-test("a save into today's note while it is open updates both views", async () => {
+test("a save into today's note while it is open updates the open view and hands it to today's", async () => {
   const { state, box } = screen("hi");
-  state.note = { note: "2026-11-05", text: "# 2026-11-05\n\n" };
   state.opened = opened("2026-11-05");
   await createCapture(box, fakeFetch(saved).fn)("hi", "2026-11-05");
-  expect(state.note).toEqual(file);
+  expect(state.today).toEqual([[file, "2026-11-05"]]);
   expect(state.opened).toEqual({ ok: true, note });
 });
 

@@ -20,6 +20,7 @@ let answerOpen: (url: string) => Promise<Response>;
 let answerCreate: (body: unknown) => Promise<Response>;
 let resurfaced: { notes: string[]; unreadable: string[] } | { error: string };
 let todayAnswer: object;
+let answerToday: () => Promise<Response>;
 let resurfacedGets: number;
 let habitAnswer: object;
 let habitGets: number;
@@ -30,6 +31,7 @@ beforeEach(async () => {
   resurfacedGets = 0;
   resurfaced = { notes: ["2026-10-01", "2026-10-09", "2026-10-15"], unreadable: [] };
   todayAnswer = today;
+  answerToday = async () => Response.json(todayAnswer);
   habitAnswer = { today: 0, streak: 0 };
   habitGets = 0;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -37,7 +39,7 @@ beforeEach(async () => {
       habitGets++;
       return Response.json(habitAnswer);
     }
-    if (url === "/api/today") return Response.json(todayAnswer);
+    if (url === "/api/today") return answerToday();
     if (url === "/api/resurfaced") {
       resurfacedGets++;
       return Response.json(resurfaced, { status: "error" in resurfaced ? 500 : 200 });
@@ -447,6 +449,37 @@ test("left open and untouched across local midnight, today's note, the count, st
     jest.useRealTimers();
     process.env.TZ = before;
   }
+});
+
+test("a failed reload of today's note says why, and the next reload that succeeds clears it", async () => {
+  answerToday = async () => new Response("oops", { status: 500, statusText: "Internal Server Error" });
+  await focusAfter(0);
+  expect(alertText()).toBe("Could not load today's note: 500 Internal Server Error");
+  expect(noteText()).toBe(today.text);
+  answerToday = async () => Response.json(todayAnswer);
+  await focusAfter(0);
+  expect(alertText()).toBeNull();
+});
+
+test("a reload on focus that answers after a capture never replaces the capture", async () => {
+  let answer!: () => void;
+  answerToday = () => new Promise((resolve) => (answer = () => resolve(Response.json(today))));
+  await focusAfter(0);
+  answerCapture = async () => Response.json(saved, { status: 201 });
+  await type("hi");
+  await press("Enter", input());
+  expect(noteText()).toBe(saved.text);
+  await act(async () => answer());
+  expect(noteText()).toBe(saved.text);
+});
+
+test("a reload of today's note that succeeds after a failed save keeps the save's error and the typed text", async () => {
+  answerCapture = async () => Response.json({ error: "Could not save: disk full" }, { status: 500 });
+  await type("hi");
+  await press("Enter", input());
+  await focusAfter(0);
+  expect(alertText()).toBe("Could not save: disk full");
+  expect(input().value).toBe("hi");
 });
 
 test("a failed reload of the old notes on a new day shows the error under From your notes", async () => {
