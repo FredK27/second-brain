@@ -28,8 +28,9 @@ export async function fetchResurfaced(fetchFn: typeof fetch = fetch): Promise<Re
 /**
  * Returns `refresh()`, which loads the day's old notes into `show` once per local day: on the first
  * call, and again only when the local date has changed since the last request, so a page left open
- * past midnight picks up the new day's notes without a reload and without polling. A failed load
- * shows its error and is not retried that day, as on first load.
+ * past midnight picks up the new day's notes (at local midnight, or on focus or visibility) without a
+ * reload and without polling. A failed load shows its error and is not retried that day, as on first
+ * load.
  */
 export function createResurface(
   show: (view: ResurfaceView) => void,

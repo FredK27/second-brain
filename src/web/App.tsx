@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { searchWord, splitMatches } from "../match";
 import { type NoteFile, createCapture, isCaptureKey } from "./capture";
+import { everyLocalMidnight } from "./day";
 import { type HabitView, createHabit, habitLine } from "./habit";
 import { NoteText, linkButton } from "./NoteText";
 import { type OpenView, createOpen, withoutHeading } from "./open";
@@ -28,7 +29,7 @@ export function App() {
   const [found, setFound] = useState<SearchView | null>(null);
   // flushSync renders an added page before Show more moves focus into it.
   const { search, more } = useMemo(() => createSearch((update) => flushSync(() => setFound(update))), []);
-  // Today's capture count and the streak, asked for again after each capture and when the page is looked at.
+  // Today's capture count and the streak, asked for again after each capture, at local midnight and when the page is looked at.
   const [habit, setHabit] = useState<HabitView | null>(null);
   const refreshHabit = useMemo(() => createHabit(setHabit), []);
   const [old, setOld] = useState<ResurfaceView | null>(null);
@@ -64,12 +65,18 @@ export function App() {
     (results.current?.querySelectorAll(":scope > li > button")[shown] as HTMLElement | undefined)?.focus();
   };
 
+  // Today's note loads on first render and again whenever the page checks for a new day (below).
+  const refreshToday = useMemo(
+    () => () =>
+      fetch("/api/today")
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
+        .then((answer: NoteFile & { unreadable?: string[] }) => setToday(answer))
+        .catch((err: Error) => setError(`Could not load today's note: ${err.message}`)),
+    [],
+  );
   useEffect(() => {
-    fetch("/api/today")
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
-      .then((answer: NoteFile & { unreadable?: string[] }) => setToday(answer))
-      .catch((err: Error) => setError(`Could not load today's note: ${err.message}`));
-  }, []);
+    void refreshToday();
+  }, [refreshToday]);
 
 
   // A capture into the open note is the only thing that changes its text while it stays open: then
@@ -83,7 +90,7 @@ export function App() {
     shown.current = note;
   }, [opened]);
 
-  // The day's old notes load on first render, and again when a capture rolls today's note over to a new date.
+  // The day's old notes load on first render, and again when today's note rolls over to a new date.
   useEffect(() => {
     void refreshOld();
   }, [refreshOld, today?.note]);
@@ -92,19 +99,23 @@ export function App() {
     void refreshHabit();
   }, [refreshHabit]);
 
-  // A page left open overnight shows the new day's old notes and count the next time it is looked at.
+  // A page left open overnight shows the new day's note, old notes and count at local midnight, and
+  // the next time it is looked at (which also catches up a machine that slept through midnight).
   useEffect(() => {
     const onUse = () => {
+      void refreshToday();
       void refreshOld();
       void refreshHabit();
     };
+    const stop = everyLocalMidnight(onUse);
     window.addEventListener("focus", onUse);
     document.addEventListener("visibilitychange", onUse);
     return () => {
+      stop();
       window.removeEventListener("focus", onUse);
       document.removeEventListener("visibilitychange", onUse);
     };
-  }, [refreshOld, refreshHabit]);
+  }, [refreshToday, refreshOld, refreshHabit]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

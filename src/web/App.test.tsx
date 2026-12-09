@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -412,6 +412,41 @@ test("left open past midnight in a focused tab, a capture that rolls today's not
   await press("Enter", input());
   expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-02", "2026-10-10", "2026-10-16"]);
   expect(resurfacedGets).toBe(2);
+});
+
+test("left open and untouched across local midnight, today's note, the count, streak and old notes change to the new day's", async () => {
+  const before = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  process.env.TZ = "America/New_York";
+  // A fresh page rendered under the fake clock, so its midnight timer is a fake one.
+  act(() => root.unmount());
+  jest.useFakeTimers({ now: new Date("2026-11-05T23:59:00-05:00") }); // 04:59 on Nov 6 in UTC
+  try {
+    habitAnswer = { today: 3, streak: 4 };
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<App />);
+    });
+    expect(habitText()).toBe("Today: 3 captured · Streak: 4 days");
+    expect(noteText()).toBe(today.text);
+    const gets = { habit: habitGets, old: resurfacedGets };
+    habitAnswer = { today: 0, streak: 4 };
+    resurfaced = { notes: ["2026-10-02", "2026-10-10", "2026-10-16"], unreadable: [] };
+    todayAnswer = { note: "2026-11-06", text: "# 2026-11-06\n\n" };
+    await act(async () => {
+      jest.advanceTimersByTime(30_000); // 23:59:30: nothing polls
+    });
+    expect({ habit: habitGets, old: resurfacedGets }).toEqual(gets);
+    await act(async () => {
+      jest.advanceTimersByTime(60_000); // 00:00:30 on Nov 6, with no focus, visibility or capture
+    });
+    expect(noteText()).toBe("# 2026-11-06\n\n");
+    expect(habitText()).toBe("Today: 0 captured · Streak: 4 days");
+    expect(oldButtons().map((b) => b.textContent)).toEqual(["2026-10-02", "2026-10-10", "2026-10-16"]);
+    expect({ habit: habitGets, old: resurfacedGets }).toEqual({ habit: gets.habit + 1, old: gets.old + 1 });
+  } finally {
+    jest.useRealTimers();
+    process.env.TZ = before;
+  }
 });
 
 test("a failed reload of the old notes on a new day shows the error under From your notes", async () => {

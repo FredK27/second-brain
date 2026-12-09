@@ -26,8 +26,9 @@ export function habitLine(today: number, streak: number): string {
 
 /**
  * Returns `refresh()`, which loads the numbers into `show`. It asks every time it is called (after
- * each capture, and on focus or visibility, which is how a page left open picks up a new day), and
- * shows only the answer to the latest request, so a slow older answer never replaces a newer count.
+ * each capture, at local midnight, and on focus or visibility, which is how a page left open picks up
+ * a new day), and shows only the answer to the latest request, so a slow older answer never replaces
+ * a newer count.
  */
 export function createHabit(show: (view: HabitView) => void, fetchFn: typeof fetch = fetch): () => Promise<void> {
   let latest = 0;
